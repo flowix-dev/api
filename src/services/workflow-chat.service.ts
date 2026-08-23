@@ -92,8 +92,9 @@ export class WorkflowChatService {
 
     const nodeDefinitions = await NodeDefinition.find().sort({ category: 1, name: 1 });
 
+    const allowedFnKeys = new Set(["create.workflow", "edit.workflow", "list.workflows"]);
     const nodeTools = nodeDefinitions
-      .filter((def) => executorRegistry.hasExecutor(def.fnKey))
+      .filter((def) => allowedFnKeys.has(def.fnKey))
       .map((def) => buildConverseTool(def));
     const tools = [...META_TOOLS, ...nodeTools];
     const system = this.buildSystemPrompt(workflow, nodeDefinitions);
