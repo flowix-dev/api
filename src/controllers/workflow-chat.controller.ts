@@ -2,6 +2,10 @@ import { Request, Response } from "express";
 import { workflowChatService } from "../services/workflow-chat.service";
 
 export class WorkflowChatController {
+  private sendEvent(res: Response, event: string, data: unknown): void {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  }
+
   async getHistory(req: Request, res: Response): Promise<void> {
     try {
       const workflowId = req.params.workflowId as string;
@@ -41,30 +45,26 @@ export class WorkflowChatController {
       res.setHeader("Connection", "keep-alive");
       res.setHeader("X-Accel-Buffering", "no");
 
-      const sendEvent = (event: string, data: unknown): void => {
-        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-      };
-
       const message = await workflowChatService.sendMessage(workflowId, userId, content.trim(), {
         onUserMessage: (msg) => {
-          sendEvent("message.started", {
+          this.sendEvent(res, "message.started", {
             _id: msg._id,
             role: msg.role,
             content: msg.content,
           });
         },
         onContentDelta: (delta) => {
-          sendEvent("content.delta", { delta });
+          this.sendEvent(res, "content.delta", { delta });
         },
         onToolStart: (call) => {
-          sendEvent("tool.started", {
+          this.sendEvent(res, "tool.started", {
             id: call.id,
             name: call.name,
             arguments: call.arguments,
           });
         },
         onToolEnd: (call) => {
-          sendEvent("tool.finished", {
+          this.sendEvent(res, "tool.finished", {
             id: call.id,
             name: call.name,
             output: call.output,
@@ -73,7 +73,7 @@ export class WorkflowChatController {
           });
         },
         onAssistantMessage: (msg) => {
-          sendEvent("message.completed", {
+          this.sendEvent(res, "message.completed", {
             _id: msg._id,
             role: msg.role,
             content: msg.content,
@@ -81,15 +81,35 @@ export class WorkflowChatController {
           });
         },
         onWorkflowSwitched: (newWorkflowId) => {
-          sendEvent("workflow.switched", { workflowId: newWorkflowId });
+          this.sendEvent(res, "workflow.switched", { workflowId: newWorkflowId });
+        },
+        onWorkflowUpdated: (updatedId) => {
+          this.sendEvent(res, "workflow.updated", { workflowId: updatedId });
         },
       });
 
-      sendEvent("done", { _id: message._id });
+      this.sendEvent(res, "done", { _id: message._id });
       res.end();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to send message";
-      res.status(400).json({ message });
+      console.error("[workflow-chat] sendMessage failed:", error);
+      const raw = error instanceof Error ? JSON.stringify(error) : String(error);
+      const message = /insufficient_funds|no usage left|insufficient funds/i.test(raw)
+        ? "No tenés créditos disponibles en Puter. Añadí créditos en puter.com para poder usar el asistente."
+        : error instanceof Error
+          ? error.message
+          : "Failed to send message";
+      if (res.headersSent) {
+        this.sendEvent(res, "message.completed", {
+          _id: `error-${Date.now()}`,
+          role: "assistant",
+          content: message,
+          toolCalls: [],
+        });
+        this.sendEvent(res, "done", {});
+        res.end();
+      } else {
+        res.status(400).json({ message });
+      }
     }
   }
 }

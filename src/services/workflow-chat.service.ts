@@ -26,6 +26,7 @@ export interface WorkflowChatEventSink {
   onToolEnd?: (call: IWorkflowChatToolCall) => void;
   onAssistantMessage?: (message: IWorkflowChatMessage) => void;
   onWorkflowSwitched?: (workflowId: string) => void;
+  onWorkflowUpdated?: (workflowId: string) => void;
 }
 
 const META_TOOLS: ConverseTool[] = [
@@ -40,8 +41,18 @@ const META_TOOLS: ConverseTool[] = [
     toolSpec: {
       name: "list_node_definitions",
       description:
-        "Lista todas las definiciones de nodos disponibles con sus IDs, nombres, categorías e inputs/outputs.",
-      inputSchema: { json: { type: "object", properties: {} } },
+        "Consulta la base de datos de nodos disponibles. Opcional: pasá 'q' para filtrar por nombre, categoría o fnKey y devolver solo los nodos que coinciden.",
+      inputSchema: {
+        json: {
+          type: "object",
+          properties: {
+            q: {
+              type: "string",
+              description: "Filtro de búsqueda por nombre/categoría/fnKey (opcional)",
+            },
+          },
+        },
+      },
     },
   },
 ];
@@ -92,7 +103,7 @@ export class WorkflowChatService {
 
     const nodeDefinitions = await NodeDefinition.find().sort({ category: 1, name: 1 });
 
-    const allowedFnKeys = new Set(["create.workflow", "edit.workflow", "list.workflows"]);
+    const allowedFnKeys = new Set(["edit.workflow", "list.workflows"]);
     const nodeTools = nodeDefinitions
       .filter((def) => allowedFnKeys.has(def.fnKey))
       .map((def) => buildConverseTool(def));
@@ -136,7 +147,7 @@ export class WorkflowChatService {
         system,
         messages,
         tools,
-        maxTokens: 4096,
+        maxTokens: 2048,
         temperature: 0.3,
       };
 
@@ -218,11 +229,25 @@ export class WorkflowChatService {
       messages.push({ role: "user", content: toolResultBlocks });
     }
 
+    let replyText = finalText;
+    if (!replyText.trim()) {
+      const edits = finalToolCalls.filter(
+        (t) => t.name.includes("edit_workflow") || t.name.includes("create_workflow")
+      );
+      replyText =
+        edits.length > 0
+          ? `Listo, actualicé el workflow. Podés ver los cambios en el editor.`
+          : finalToolCalls.length > 0
+            ? `Listo, ejecuté las herramientas necesarias. ¿Querés que haga algo más?`
+            : `¿En qué más te puedo ayudar?`;
+      sink.onContentDelta?.(replyText);
+    }
+
     const assistantMessage = await WorkflowChatMessage.create({
       workflowId: new Types.ObjectId(workflowId),
       authorId: new Types.ObjectId(userId),
       role: "assistant",
-      content: finalText,
+      content: replyText,
       toolCalls: finalToolCalls,
     });
     sink.onAssistantMessage?.(assistantMessage);
@@ -262,8 +287,9 @@ export class WorkflowChatService {
       fnKey: string;
       name: string;
       category: string;
-      inputs: Array<{ key: string; type: string }>;
-      outputs: Array<{ key: string; type: string }>;
+      description?: string;
+      inputs: Array<{ key: string; type: string; required?: boolean; description?: string }>;
+      outputs: Array<{ key: string; type: string; description?: string }>;
     }>,
     sink: WorkflowChatEventSink
   ): Promise<unknown> {
@@ -272,13 +298,33 @@ export class WorkflowChatService {
     }
 
     if (toolName === "list_node_definitions") {
-      return nodeDefinitions.map((def) => ({
+      const q = String(inputs.q ?? "")
+        .trim()
+        .toLowerCase();
+      const filtered = q
+        ? nodeDefinitions.filter((def) => {
+            const text =
+              `${def.name} ${def.fnKey} ${def.category} ${def.description ?? ""}`.toLowerCase();
+            return text.includes(q);
+          })
+        : nodeDefinitions;
+      return filtered.map((def) => ({
         _id: def._id,
         fnKey: def.fnKey,
         name: def.name,
         category: def.category,
-        inputs: def.inputs.map((p) => ({ key: p.key, type: p.type })),
-        outputs: def.outputs.map((p) => ({ key: p.key, type: p.type })),
+        description: def.description,
+        inputs: def.inputs.map((p) => ({
+          key: p.key,
+          type: p.type,
+          required: p.required,
+          description: p.description,
+        })),
+        outputs: def.outputs.map((p) => ({
+          key: p.key,
+          type: p.type,
+          description: p.description,
+        })),
       }));
     }
 
@@ -312,12 +358,8 @@ export class WorkflowChatService {
       context
     );
 
-    if (fnKey === "create.workflow" && result.outputs.id) {
-      const newId = result.outputs.id as string;
-      workflow._id = new Types.ObjectId(newId);
-      workflow.nodes = [];
-      workflow.edges = [];
-      sink.onWorkflowSwitched?.(newId);
+    if (fnKey === "edit.workflow") {
+      sink.onWorkflowUpdated?.(String(inputs.workflowId ?? workflowId));
     }
 
     return result.outputs;
@@ -337,7 +379,13 @@ export class WorkflowChatService {
 
   private buildSystemPrompt(
     workflow: { nodes: unknown[]; edges: unknown[] },
-    nodeDefinitions: Array<{ _id: unknown; fnKey: string; name: string; category: string }>
+    nodeDefinitions: Array<{
+      _id: unknown;
+      fnKey: string;
+      name: string;
+      category: string;
+      description?: string;
+    }>
   ): string {
     const nodes = workflow.nodes as Array<{
       id: number;
@@ -368,21 +416,19 @@ export class WorkflowChatService {
       })
       .join("\n");
 
-    const availableNodes = nodeDefinitions
-      .map((def) => `- ${def.name} (${def.fnKey}, id: ${def._id})`)
-      .join("\n");
-
     return [
       "Sos el asistente de Flowix para workflows. Tu trabajo es ayudar al usuario a crear y modificar workflows.",
       "",
       "TOOLS:",
       "- get_workflow: ver workflow actual",
-      "- list_node_definitions: ver tipos de nodos",
-      "- tool_create_workflow: crear workflow nuevo (name, nodes, edges)",
-      "- tool_edit_workflow: editar workflow existente (workflowId, name?, nodes?, edges?)",
-      "- demás tool_<fnKey>: ejecutar nodos como tools",
+      "- list_node_definitions: consultá acá qué nodos existen, qué hace cada uno y sus inputs/outputs. NO asumas los IDs de nodos ni sus fields sin consultar esta tool.",
+      "- tool_edit_workflow: editar workflow (workflowId, nodes, edges) - nodes/edges son arrays completos",
+      "- tool_list_workflows: listar workflows",
       "",
-      "FORMATO NODES para create/edit (ejemplo):",
+      "FLUJO: cuando el usuario pida crear/editar un workflow, primero llamá list_node_definitions para saber el nodeDefinitionId exacto de los nodos a usar, y get_workflow para ver el estado actual. Después edit_workflow.",
+      "SIEMPRE respondé al usuario en texto con un resumen de lo que hiciste.",
+      "",
+      "FORMATO NODES para edit (ejemplo):",
       JSON.stringify(
         [
           {
@@ -401,14 +447,11 @@ export class WorkflowChatService {
         2
       ),
       "FORMATO EDGES: { sourceNodeId: 1, sourceKey: 'from', targetNodeId: 2, targetKey: 'text' }",
-      "IMPORTANTE: id es number incremental, nodeDefinitionId es el _id de list_node_definitions, x/y son numbers, inputs es objeto.",
+      "IMPORTANTE: id es number incremental, nodeDefinitionId es el _id real de list_node_definitions, x/y son numbers, inputs es objeto.",
       "",
       "Estructura actual del workflow:",
       `- Nodos (${nodes.length}):\n${nodesSummary || "  (vacío)"}`,
       `- Conexiones (${edges.length}):\n${edgesSummary || "  (ninguna)"}`,
-      "",
-      "Nodos disponibles:",
-      availableNodes,
     ].join("\n");
   }
 }

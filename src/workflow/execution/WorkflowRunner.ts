@@ -254,13 +254,90 @@ export class WorkflowRunner {
         }
       };
 
+      const whileIterations = new Map<number, number>();
+      const maxWhileIterations = 100;
+
+      const getLoopBody = (whileId: number): Set<number> => {
+        const whileNode = graph.getNode(whileId);
+        if (!whileNode) return new Set<number>();
+
+        const body = new Set<number>();
+
+        const collectUpstream = (startId: number): Set<number> => {
+          const res = new Set<number>([startId]);
+          const stack = [startId];
+          const seen = new Set<number>([startId]);
+          while (stack.length) {
+            const cur = stack.pop()!;
+            const gn = graph.getNode(cur);
+            if (!gn) continue;
+            for (const e of gn.incomingEdges) {
+              if (seen.has(e.sourceNodeId)) continue;
+              seen.add(e.sourceNodeId);
+              res.add(e.sourceNodeId);
+              stack.push(e.sourceNodeId);
+            }
+          }
+          return res;
+        };
+
+        const collectDownstream = (startId: number): Set<number> => {
+          const res = new Set<number>([startId]);
+          const stack = [startId];
+          const seen = new Set<number>([startId]);
+          while (stack.length) {
+            const cur = stack.pop()!;
+            const gn = graph.getNode(cur);
+            if (!gn) continue;
+            for (const e of gn.outgoingEdges) {
+              if (e.targetNodeId === whileId) continue;
+              if (seen.has(e.targetNodeId)) continue;
+              seen.add(e.targetNodeId);
+              res.add(e.targetNodeId);
+              stack.push(e.targetNodeId);
+            }
+          }
+          return res;
+        };
+
+        for (const e of whileNode.incomingEdges) {
+          collectUpstream(e.sourceNodeId).forEach((n) => body.add(n));
+        }
+        for (const e of whileNode.outgoingEdges) {
+          if (e.sourceKey === "true") {
+            collectDownstream(e.targetNodeId).forEach((n) => body.add(n));
+          }
+        }
+
+        return body;
+      };
+
+      const resetDependencies = (bodyIds: Set<number>) => {
+        for (const gn of graph.nodesById.values()) {
+          if (bodyIds.has(gn.node.id)) {
+            let count = 0;
+            for (const e of gn.incomingEdges) {
+              if (bodyIds.has(e.sourceNodeId)) {
+                count++;
+              }
+            }
+            gn.remainingDependencies = count;
+          }
+        }
+      };
+
       while (queue.length > 0) {
         const batch = queue.splice(0);
 
         await Promise.all(
           batch.map(async (nodeId) => {
-            if (processed.has(nodeId)) return;
-            processed.add(nodeId);
+            const fnKey = fnKeyByNode.get(nodeId);
+            const isWhile = fnKey === "while";
+            if (!isWhile) {
+              if (processed.has(nodeId)) return;
+              processed.add(nodeId);
+            }
+            queued.delete(nodeId);
 
             await semaphore.acquire();
             try {
@@ -284,11 +361,34 @@ export class WorkflowRunner {
               }).catch(() => {});
 
               if (nodeExec.status === "completed" || nodeExec.status === "skipped") {
-                for (const edge of graphNode.outgoingEdges) {
-                  if (context.isOutputInactive(nodeId, edge.sourceKey)) {
-                    continue;
+                if (isWhile) {
+                  const iter = whileIterations.get(nodeId) ?? 0;
+                  whileIterations.set(nodeId, iter + 1);
+                  const outputs = nodeExec.outputData as Record<string, unknown> | undefined;
+                  const shouldContinue = outputs?.condition === true;
+                  for (const edge of graphNode.outgoingEdges) {
+                    if (edge.sourceKey === "true" && shouldContinue) {
+                      const bodyNodes = getLoopBody(nodeId);
+                      for (const bid of bodyNodes) {
+                        processed.delete(bid);
+                        queued.delete(bid);
+                      }
+                      resetDependencies(bodyNodes);
+                      for (const bid of bodyNodes) {
+                        enqueue(bid);
+                      }
+                      enqueue(nodeId);
+                    } else if (edge.sourceKey === "false" && !shouldContinue) {
+                      activateEdge(edge);
+                    }
                   }
-                  activateEdge(edge);
+                } else {
+                  for (const edge of graphNode.outgoingEdges) {
+                    if (context.isOutputInactive(nodeId, edge.sourceKey)) {
+                      continue;
+                    }
+                    activateEdge(edge);
+                  }
                 }
               } else if (nodeExec.status === "failed" && protectorId !== undefined) {
                 abortedProtectors.add(protectorId);

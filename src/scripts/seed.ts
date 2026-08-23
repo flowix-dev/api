@@ -12,6 +12,8 @@ const seedNodeDefinitions = [
     category: "utility",
     version: 1,
     scope: "workflow",
+    description:
+      "Pasa a través sin hacer nada. Útil para probar flujos o como punto de referencia.",
     inputs: [],
     outputs: [{ key: "result", type: NodeDataType.STRING, description: "Execution confirmation" }],
   },
@@ -21,6 +23,7 @@ const seedNodeDefinitions = [
     category: "utility",
     version: 1,
     publicTool: true,
+    description: "Espera una cantidad de milisegundos antes de continuar con el siguiente nodo.",
     inputs: [
       {
         key: "delay",
@@ -143,6 +146,8 @@ const seedNodeDefinitions = [
     category: "actions",
     version: 1,
     publicTool: true,
+    description:
+      "Realiza una solicitud HTTP (GET/POST/PUT/DELETE/PATCH) a una URL y devuelve el status, los datos y los headers de la respuesta.",
     inputs: [
       {
         key: "url",
@@ -958,6 +963,75 @@ const seedNodeDefinitions = [
     outputs: [{ key: "result", type: NodeDataType.ANY, description: "Resultado (string o array)" }],
   },
   {
+    name: "Compare",
+    fnKey: "is.true",
+    category: "logic",
+    version: 1,
+    scope: "workflow",
+    inputs: [
+      {
+        key: "value1",
+        type: NodeDataType.ANY,
+        input: "none",
+        required: true,
+        description: "Primer valor a comparar",
+      },
+      {
+        key: "value2",
+        type: NodeDataType.ANY,
+        input: "none",
+        required: true,
+        description: "Segundo valor a comparar",
+      },
+      {
+        key: "operation",
+        type: NodeDataType.STRING,
+        input: "select",
+        options: ["=", ">", "<", ">=", "<=", "!="],
+        required: false,
+        defaultValue: "=",
+        description: "Operación de comparación",
+      },
+    ],
+    outputs: [
+      {
+        key: "result",
+        type: NodeDataType.BOOLEAN,
+        description: "Resultado de la comparación (true/false)",
+      },
+    ],
+  },
+  {
+    name: "Gate",
+    fnKey: "gate",
+    category: "logic",
+    version: 1,
+    scope: "workflow",
+    inputs: [
+      {
+        key: "input",
+        type: NodeDataType.ANY,
+        input: "none",
+        required: true,
+        description: "Entrada que activa el gate (recibe datos de otro nodo)",
+      },
+      {
+        key: "value",
+        type: NodeDataType.ANY,
+        input: "text",
+        required: false,
+        description: "Valor a pasar cuando se activa el gate",
+      },
+    ],
+    outputs: [
+      {
+        key: "value",
+        type: NodeDataType.ANY,
+        description: "Valor que pasa el gate cuando se activa",
+      },
+    ],
+  },
+  {
     name: "If/Else",
     fnKey: "if.else",
     category: "logic",
@@ -1118,6 +1192,79 @@ const seedNodeDefinitions = [
         description: "Se activa si algún nodo del bloque try falla, con el error",
       },
     ],
+  },
+  {
+    name: "While",
+    fnKey: "while",
+    category: "logic",
+    version: 1,
+    scope: "workflow",
+    inputs: [
+      {
+        key: "condition",
+        type: NodeDataType.BOOLEAN,
+        input: "none",
+        required: true,
+        description: "Condición booleana - se re-evalúa antes de cada iteración",
+      },
+    ],
+    outputs: [
+      { key: "true", type: NodeDataType.ANY, description: "Se activa si condition es true" },
+      { key: "false", type: NodeDataType.ANY, description: "Se activa si condition es false" },
+    ],
+  },
+  {
+    name: "Set Variable",
+    fnKey: "variable.set",
+    category: "data",
+    version: 1,
+    scope: "workflow",
+    inputs: [
+      {
+        key: "variable",
+        type: NodeDataType.STRING,
+        input: "text",
+        required: true,
+        description: "Nombre de la variable (ej: contador)",
+      },
+      {
+        key: "type",
+        type: NodeDataType.STRING,
+        input: "select",
+        options: ["string", "number", "boolean", "object"],
+        required: false,
+        defaultValue: "string",
+        description: "Tipo del valor a almacenar",
+      },
+      {
+        key: "value",
+        type: NodeDataType.ANY,
+        input: "text",
+        required: false,
+        description: "Valor a asignar (se castea al type seleccionado)",
+      },
+    ],
+    outputs: [
+      { key: "key", type: NodeDataType.STRING, description: "Nombre de la variable" },
+      { key: "value", type: NodeDataType.ANY, description: "Valor asignado" },
+    ],
+  },
+  {
+    name: "Get Variable",
+    fnKey: "variable.get",
+    category: "data",
+    version: 1,
+    scope: "workflow",
+    inputs: [
+      {
+        key: "variable",
+        type: NodeDataType.STRING,
+        input: "text",
+        required: true,
+        description: "Nombre de la variable global",
+      },
+    ],
+    outputs: [{ key: "value", type: NodeDataType.ANY, description: "Valor de la variable" }],
   },
   {
     name: "File Upload",
@@ -2448,6 +2595,8 @@ const seedNodeDefinitions = [
     category: "triggers",
     version: 1,
     scope: "workflow",
+    description:
+      "Ejecuta el workflow cuando se hace una solicitud HTTP a su URL de webhook externa.",
     inputs: [],
     outputs: [
       {
@@ -2463,6 +2612,8 @@ const seedNodeDefinitions = [
     category: "triggers",
     version: 1,
     scope: "workflow",
+    description:
+      "Ejecuta el workflow automáticamente según un cron (intervalo/regla de tiempo definida).",
     inputs: [
       {
         key: "intervalSeconds",
@@ -2562,6 +2713,8 @@ const seedNodeDefinitions = [
     category: "triggers",
     version: 1,
     scope: "workflow",
+    description:
+      "Se queda esperando hasta recibir un email nuevo en la cuenta conectada. Al recibirlo, activa el workflow con los datos del email (remitente, asunto, cuerpo y fecha).",
     inputs: [
       {
         key: "credentials",

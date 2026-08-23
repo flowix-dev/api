@@ -72,6 +72,9 @@ import { CounterExecutor } from "./counter.executor";
 import { AccumulatorExecutor } from "./accumulator.executor";
 import { WebhookWaitExecutor } from "./webhook-wait.executor";
 import { RetryExecutor } from "./retry.executor";
+import { WhileExecutor } from "./while.executor";
+import { SetVariableExecutor, GetVariableExecutor } from "./variables.executor";
+import { IsTrueExecutor, GateExecutor } from "./is-true.executor";
 
 executorRegistry.register("noop", () => new NoopExecutor());
 executorRegistry.register("delay", () => new DelayExecutor());
@@ -150,6 +153,11 @@ executorRegistry.register("counter", () => new CounterExecutor());
 executorRegistry.register("accumulator", () => new AccumulatorExecutor());
 executorRegistry.register("webhook.wait", () => new WebhookWaitExecutor());
 executorRegistry.register("retry", () => new RetryExecutor());
+executorRegistry.register("while", () => new WhileExecutor());
+executorRegistry.register("variable.set", () => new SetVariableExecutor());
+executorRegistry.register("variable.get", () => new GetVariableExecutor());
+executorRegistry.register("is.true", () => new IsTrueExecutor());
+executorRegistry.register("gate", () => new GateExecutor());
 
 export {
   executorRegistry,
@@ -224,5 +232,10 @@ export {
   AccumulatorExecutor,
   WebhookWaitExecutor,
   RetryExecutor,
+  WhileExecutor,
+  SetVariableExecutor,
+  GetVariableExecutor,
+  IsTrueExecutor,
+  GateExecutor,
 };
 export type { INodeExecutor, ExecutorResult } from "./registry";

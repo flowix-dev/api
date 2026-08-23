@@ -19,6 +19,10 @@ const nodeDefinitionSchema = new Schema<INodeDefinition>(
       required: [true, "Category is required"],
       trim: true,
     },
+    description: {
+      type: String,
+      trim: true,
+    },
     version: {
       type: Number,
       default: 1,

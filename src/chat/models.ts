@@ -72,7 +72,7 @@ export const MODEL_CATALOG: ModelInfo[] = [
   },
 ];
 
-export const DEFAULT_MODEL_ID = "gpt-5-nano";
+export const DEFAULT_MODEL_ID = "claude-sonnet-4-6";
 
 export function getModelInfo(id: string): ModelInfo | undefined {
   if (!id) {

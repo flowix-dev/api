@@ -6,6 +6,7 @@ export interface INodeDefinition {
   name: string;
   fnKey: string;
   category: string;
+  description?: string;
   version: number;
   scope: "workflow" | "chat" | "all";
   publicTool?: boolean;

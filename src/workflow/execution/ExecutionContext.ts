@@ -24,6 +24,7 @@ export class ExecutionContext {
   triggerData: unknown = null;
   childInputs: Record<string, unknown> | null = null;
   readonly uploadedFiles: Map<number, UploadedFile> = new Map();
+  readonly variables: Map<string, unknown> = new Map();
 
   setOutput(nodeId: number, output: Record<string, unknown>): void {
     this.outputs.set(nodeId, output);
