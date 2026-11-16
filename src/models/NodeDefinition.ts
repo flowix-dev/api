@@ -1,5 +1,6 @@
 import { model, Schema } from "mongoose";
 import { INodeDefinition } from "../interfaces/NodeDefinition";
+import { LocalizedTextSchema } from "./LocalizedTextSchema";
 import { NodePortSchema } from "./NodePortSchema";
 
 const nodeDefinitionSchema = new Schema<INodeDefinition>(
@@ -8,6 +9,10 @@ const nodeDefinitionSchema = new Schema<INodeDefinition>(
       type: String,
       required: [true, "Node definition name is required"],
       trim: true,
+    },
+    title: {
+      type: LocalizedTextSchema,
+      required: [true, "Node definition title is required"],
     },
     fnKey: {
       type: String,
@@ -20,8 +25,7 @@ const nodeDefinitionSchema = new Schema<INodeDefinition>(
       trim: true,
     },
     description: {
-      type: String,
-      trim: true,
+      type: LocalizedTextSchema,
     },
     version: {
       type: Number,

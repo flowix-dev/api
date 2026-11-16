@@ -46,7 +46,7 @@ function parseCases(raw: unknown): unknown[] {
         return parsed;
       }
     } catch {
-      /* fall through to CSV parsing */
+      // ignore
     }
   }
   return parseCaseList(trimmed);

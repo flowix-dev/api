@@ -14,6 +14,7 @@ import { Assistant } from "../models/Assistant";
 import { assistantService } from "./assistant.service";
 import { chatbotService } from "./chatbot.service";
 import { NodeDefinition } from "../models/NodeDefinition";
+import { resolveLocalizedText } from "../utils/localizedText";
 import { Workflow } from "../models/Workflow";
 import { Chatbot } from "../models/Chatbot";
 import { executorRegistry } from "../workflow/executors";
@@ -315,8 +316,12 @@ export class ChatService {
       });
       tools = toolDefinitions.map(buildConverseTool);
       const assistantToolLines =
-        toolDefinitions.map((def) => `- ${def.name} (${buildToolName(def.fnKey)})`).join("\n") ||
-        "ninguna";
+        toolDefinitions
+          .map(
+            (def) =>
+              `- ${resolveLocalizedText(def.title, "en") || def.name} (${buildToolName(def.fnKey)})`
+          )
+          .join("\n") || "ninguna";
       system = `${assistant.systemPrompt}\n\nHerramientas disponibles para asistirte:\n${assistantToolLines}\n\nTus workflows disponibles (usá tool_list_workflows para verlos completos):\n${workflowsSummary}${contextBlock}`;
     } else if (chatbot) {
       const context = await chatbotService.retrieveContext(
@@ -338,8 +343,12 @@ export class ChatService {
           : [];
       tools = toolDefinitions.map(buildConverseTool);
       const chatbotToolLines =
-        toolDefinitions.map((def) => `- ${def.name} (${buildToolName(def.fnKey)})`).join("\n") ||
-        "ninguna";
+        toolDefinitions
+          .map(
+            (def) =>
+              `- ${resolveLocalizedText(def.title, "en") || def.name} (${buildToolName(def.fnKey)})`
+          )
+          .join("\n") || "ninguna";
       system = `${chatbot.systemPrompt}\n\nHerramientas disponibles:\n${chatbotToolLines}${contextBlock}`;
     } else {
       toolDefinitions = await NodeDefinition.find({ scope: { $in: ["chat", "all"] } }).sort({
@@ -627,11 +636,11 @@ export class ChatService {
             def.inputs
               .map(
                 (input) =>
-                  `${input.key}${input.required ? " (required)" : ""}${input.description ? `: ${input.description}` : ""}`
+                  `${input.key}${input.required ? " (required)" : ""}${input.description ? `: ${resolveLocalizedText(input.description, "en")}` : ""}`
               )
               .join(", ") || "none";
           const outputs = def.outputs.map((output) => output.key).join(", ") || "none";
-          return `- ${def.name} (${buildToolName(def.fnKey)}): inputs: ${inputs}; returns: ${outputs}`;
+          return `- ${resolveLocalizedText(def.title, "en") || def.name} (${buildToolName(def.fnKey)}): inputs: ${inputs}; returns: ${outputs}`;
         })
         .join("\n") || "ninguna";
 
@@ -666,7 +675,7 @@ export class ChatService {
     const nameById = new Map<string, string>();
     for (const def of definitions) {
       fnKeyById.set(def._id.toString(), def.fnKey);
-      nameById.set(def._id.toString(), def.name);
+      nameById.set(def._id.toString(), resolveLocalizedText(def.title, "es") || def.name);
     }
 
     return workflows.map((wf) => {

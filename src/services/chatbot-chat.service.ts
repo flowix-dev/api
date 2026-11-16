@@ -15,6 +15,7 @@ import type {
 import { streamConverse } from "../chat/puter";
 import { getModelInfo, DEFAULT_MODEL_ID } from "../chat/models";
 import { buildConverseTool, buildToolName } from "../chat/tools";
+import { resolveLocalizedText } from "../utils/localizedText";
 
 const MAX_TOOL_ITERATIONS = 6;
 
@@ -234,11 +235,11 @@ export class ChatbotChatService {
             def.inputs
               .map(
                 (input) =>
-                  `${input.key}${input.required ? " (required)" : ""}${input.description ? `: ${input.description}` : ""}`
+                  `${input.key}${input.required ? " (required)" : ""}${input.description ? `: ${resolveLocalizedText(input.description, "en")}` : ""}`
               )
               .join(", ") || "none";
           const outputs = def.outputs.map((output) => output.key).join(", ") || "none";
-          return `- ${def.name} (${buildToolName(def.fnKey)}): inputs: ${inputs}; returns: ${outputs}`;
+          return `- ${resolveLocalizedText(def.title, "en") || def.name} (${buildToolName(def.fnKey)}): inputs: ${inputs}; returns: ${outputs}`;
         })
         .join("\n") || "ninguna";
 

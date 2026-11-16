@@ -60,7 +60,7 @@ export class WebhookWaitExecutor implements INodeExecutor {
       try {
         data = JSON.parse(data as string);
       } catch {
-        // keep as string
+        // ignore
       }
     }
 

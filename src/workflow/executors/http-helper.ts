@@ -14,7 +14,7 @@ export async function postJson(
   try {
     data = JSON.parse(text);
   } catch {
-    /* keep raw text */
+    // ignore
   }
 
   if (!response.ok) {
@@ -36,7 +36,7 @@ export async function getJson(
   try {
     data = JSON.parse(text);
   } catch {
-    /* keep raw text */
+    // ignore
   }
 
   if (!response.ok) {

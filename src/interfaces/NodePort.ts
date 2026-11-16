@@ -1,3 +1,4 @@
+import { LocalizedText } from "./LocalizedText";
 import { NodeDataType } from "../types/NodeDataType";
 import { NodeInputKind } from "../types/NodeInputKind";
 
@@ -8,5 +9,5 @@ export interface INodePort {
   options?: string[];
   required?: boolean;
   defaultValue?: unknown;
-  description?: string;
+  description?: LocalizedText;
 }

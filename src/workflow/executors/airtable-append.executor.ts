@@ -42,7 +42,7 @@ function parseFields(raw: unknown): Record<string, unknown> {
         return parsed as Record<string, unknown>;
       }
     } catch {
-      /* fall through */
+      // ignore
     }
   }
   return {};

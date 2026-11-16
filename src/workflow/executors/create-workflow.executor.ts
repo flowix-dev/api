@@ -69,6 +69,12 @@ export class CreateWorkflowExecutor implements INodeExecutor {
 async function normalizeNodes(rawNodes: Record<string, unknown>[]): Promise<IWorkflowNode[]> {
   const defs = await NodeDefinition.find().lean();
   const byName = new Map(defs.map((d) => [d.name.toLowerCase(), d]));
+  const byTitle = new Map<string, (typeof defs)[number]>();
+  for (const def of defs) {
+    for (const title of [def.title?.en, def.title?.es]) {
+      if (title) byTitle.set(title.toLowerCase(), def);
+    }
+  }
   const byFnKey = new Map(defs.map((d) => [d.fnKey.toLowerCase(), d]));
   return rawNodes.map((n, idx) => {
     const rawId = n.id as string | number | undefined;
@@ -80,7 +86,7 @@ async function normalizeNodes(rawNodes: Record<string, unknown>[]): Promise<IWor
     let nodeDefinitionId = String(n.nodeDefinitionId ?? "");
     if (!Types.ObjectId.isValid(nodeDefinitionId)) {
       const key = String(n.nodeDefinitionId ?? n.type ?? "").toLowerCase();
-      const found = byName.get(key) ?? byFnKey.get(key);
+      const found = byName.get(key) ?? byTitle.get(key) ?? byFnKey.get(key);
       if (found) nodeDefinitionId = found._id.toString();
     }
 

@@ -14,6 +14,8 @@ import { converse as puterConverse, streamConverse as puterStreamConverse } from
 import { DEFAULT_MODEL_ID, getModelInfo } from "../chat/models";
 import { User } from "../models/User";
 import { buildConverseTool } from "../chat/tools";
+import type { INodeDefinition } from "../interfaces/NodeDefinition";
+import { resolveLocalizedText } from "../utils/localizedText";
 import { executorRegistry } from "../workflow/executors/registry";
 import { ExecutionContext } from "../workflow/execution/ExecutionContext";
 
@@ -282,15 +284,7 @@ export class WorkflowChatService {
     },
     workflowId: string,
     userId: string,
-    nodeDefinitions: Array<{
-      _id: unknown;
-      fnKey: string;
-      name: string;
-      category: string;
-      description?: string;
-      inputs: Array<{ key: string; type: string; required?: boolean; description?: string }>;
-      outputs: Array<{ key: string; type: string; description?: string }>;
-    }>,
+    nodeDefinitions: INodeDefinition[],
     sink: WorkflowChatEventSink
   ): Promise<unknown> {
     if (toolName === "get_workflow") {
@@ -304,26 +298,26 @@ export class WorkflowChatService {
       const filtered = q
         ? nodeDefinitions.filter((def) => {
             const text =
-              `${def.name} ${def.fnKey} ${def.category} ${def.description ?? ""}`.toLowerCase();
+              `${def.name} ${resolveLocalizedText(def.title, "es")} ${def.fnKey} ${def.category} ${resolveLocalizedText(def.description, "es")}`.toLowerCase();
             return text.includes(q);
           })
         : nodeDefinitions;
       return filtered.map((def) => ({
         _id: def._id,
         fnKey: def.fnKey,
-        name: def.name,
+        name: resolveLocalizedText(def.title, "es") || def.name,
         category: def.category,
-        description: def.description,
+        description: resolveLocalizedText(def.description, "es"),
         inputs: def.inputs.map((p) => ({
           key: p.key,
           type: p.type,
           required: p.required,
-          description: p.description,
+          description: resolveLocalizedText(p.description, "es"),
         })),
         outputs: def.outputs.map((p) => ({
           key: p.key,
           type: p.type,
-          description: p.description,
+          description: resolveLocalizedText(p.description, "es"),
         })),
       }));
     }
@@ -379,13 +373,7 @@ export class WorkflowChatService {
 
   private buildSystemPrompt(
     workflow: { nodes: unknown[]; edges: unknown[] },
-    nodeDefinitions: Array<{
-      _id: unknown;
-      fnKey: string;
-      name: string;
-      category: string;
-      description?: string;
-    }>
+    nodeDefinitions: INodeDefinition[]
   ): string {
     const nodes = workflow.nodes as Array<{
       id: number;

@@ -1,4 +1,5 @@
 import { INodeDefinition } from "../interfaces/NodeDefinition";
+import { resolveLocalizedText } from "../utils/localizedText";
 import { ConverseTool } from "./types";
 
 export function buildToolName(fnKey: string): string {
@@ -31,7 +32,7 @@ export function buildConverseTool(def: INodeDefinition): ConverseTool {
   for (const input of def.inputs) {
     const schemaType = typeToJsonSchemaType(input.type);
     const property: Record<string, unknown> = {
-      description: input.description || input.key,
+      description: resolveLocalizedText(input.description, "en") || input.key,
     };
     if (schemaType) {
       property.type = schemaType;
@@ -47,7 +48,7 @@ export function buildConverseTool(def: INodeDefinition): ConverseTool {
   return {
     toolSpec: {
       name: buildToolName(def.fnKey),
-      description: `Execute the "${def.name}" node. Returns: ${outputs}.`,
+      description: `Execute the "${resolveLocalizedText(def.title, "en") || def.name}" node. Returns: ${outputs}.`,
       inputSchema: {
         json: {
           type: "object",

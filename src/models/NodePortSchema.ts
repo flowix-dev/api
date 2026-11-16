@@ -2,6 +2,7 @@ import { Schema } from "mongoose";
 import { NodeDataType } from "../types/NodeDataType";
 import { NodeInputKindValues } from "../types/NodeInputKind";
 import { INodePort } from "../interfaces/NodePort";
+import { LocalizedTextSchema } from "./LocalizedTextSchema";
 
 export const NodePortSchema = new Schema<INodePort>(
   {
@@ -36,8 +37,7 @@ export const NodePortSchema = new Schema<INodePort>(
       type: Schema.Types.Mixed,
     },
     description: {
-      type: String,
-      trim: true,
+      type: LocalizedTextSchema,
     },
   },
   {
