@@ -157,7 +157,7 @@ export class WorkflowRunner {
   }
 
   private async persistResolvedInputs(
-    workflowId: string,
+    workflow: HydratedDocument<IWorkflow>,
     nodeExecutions: INodeExecution[]
   ): Promise<void> {
     const inputsById = new Map<number, Record<string, unknown>>();
@@ -170,10 +170,9 @@ export class WorkflowRunner {
       return;
     }
 
-    const workflow = await Workflow.findById(workflowId);
-    if (!workflow) {
-      return;
-    }
+    // Reuse the document already loaded through the owner-scoped lookup. No
+    // `Workflow.findById` here: the run path must never reload the graph
+    // unchecked.
     const nodes = workflow.nodes.map((node) =>
       inputsById.has(node.id) ? { ...node, inputs: inputsById.get(node.id)! } : node
     );
@@ -182,7 +181,7 @@ export class WorkflowRunner {
   }
 
   private async executeAsync(
-    workflow: IWorkflow,
+    workflow: HydratedDocument<IWorkflow>,
     execution: IWorkflowExecution,
     opts: Required<RunOptions>
   ): Promise<void> {
@@ -457,7 +456,7 @@ export class WorkflowRunner {
       const completedAt = new Date();
       const duration = completedAt.getTime() - execution.startedAt.getTime();
 
-      await this.persistResolvedInputs(execution.workflowId.toString(), nodeExecutions);
+      await this.persistResolvedInputs(workflow, nodeExecutions);
 
       const hasHaltValue = context.isHalted && context.haltValue !== undefined;
       await WorkflowExecution.findByIdAndUpdate(executionId, {

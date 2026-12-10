@@ -14,6 +14,7 @@ const USER_A = "64b000000000000000000001";
 const USER_B = "64b000000000000000000002";
 const EXECUTION_ID = "64b000000000000000000010";
 const WORKFLOW_ID = "64b000000000000000000020";
+const DEFINITION_ID = "64b000000000000000000030";
 
 type Loose = { [key: string]: any };
 
@@ -97,20 +98,26 @@ function makeExecution(overrides: Loose = {}): Loose {
 }
 
 function makeWorkflow(overrides: Loose = {}): Loose {
-  return {
+  const workflow: Loose = {
     _id: new Types.ObjectId(WORKFLOW_ID),
     name: "wf",
     authorId: new Types.ObjectId(USER_A),
     nodes: [validNode()],
     edges: [],
-    ...overrides,
+    saveCalls: 0,
   };
+  Object.assign(workflow, overrides);
+  workflow.save = async () => {
+    workflow.saveCalls += 1;
+    return workflow;
+  };
+  return workflow;
 }
 
 function validNode(): Loose {
   return {
     id: 1,
-    nodeDefinitionId: new Types.ObjectId("64b000000000000000000030"),
+    nodeDefinitionId: new Types.ObjectId(DEFINITION_ID),
     name: "Start",
     disabled: false,
     x: 0,
@@ -119,6 +126,40 @@ function validNode(): Loose {
     h: 1,
     inputs: {},
   };
+}
+
+/** NodeDefinition row that resolves to the side-effect-free `noop` executor. */
+function noopDefinition(): Loose {
+  return {
+    _id: new Types.ObjectId(DEFINITION_ID),
+    fnKey: "noop",
+    name: "Noop",
+    activationMode: "all",
+    inputs: [],
+  };
+}
+
+/**
+ * Real node execution needs the `noop` executor registered. Doing it once keeps
+ * the run-path tests on the production code instead of stubbing `executeAsync`.
+ */
+async function registerNoopExecutor(): Promise<void> {
+  const { executorRegistry } = await import("../src/workflow/executors/registry");
+  const { NoopExecutor } = await import("../src/workflow/executors/noop.executor");
+  if (!executorRegistry.hasExecutor("noop")) {
+    executorRegistry.register("noop", () => new NoopExecutor());
+  }
+}
+
+/** Waits for background (non-awaited) runner work to reach a condition. */
+async function waitFor(predicate: () => boolean, label: string, timeoutMs = 2000): Promise<void> {
+  const startedAt = Date.now();
+  while (!predicate()) {
+    if (Date.now() - startedAt > timeoutMs) {
+      throw new Error(`timed out waiting for ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 }
 
 function workflowAuthorChain(authorId: unknown): Loose {
@@ -297,6 +338,31 @@ test("assertExecutionAccess denies a foreign execution with the generic message"
   } finally {
     restores.forEach((restore) => restore());
   }
+
+  // A snapshot whose authorId is the caller must not grant access on its own.
+  const snapshotRestores = [
+    stubMethod(WorkflowExecution, "findById", async () =>
+      makeExecution({
+        triggeredBy: new Types.ObjectId(USER_B),
+        workflowSnapshot: {
+          name: "wf",
+          authorId: new Types.ObjectId(USER_A),
+          nodes: [],
+          edges: [],
+        },
+      })
+    ),
+    stubMethod(WorkflowModel, "findById", () => workflowAuthorChain(new Types.ObjectId(USER_B))),
+  ];
+
+  try {
+    await assert.rejects(
+      () => assertExecutionAccess(EXECUTION_ID, USER_A),
+      (error: unknown) => assertNotFound(error, "Execution not found")
+    );
+  } finally {
+    snapshotRestores.forEach((restore) => restore());
+  }
 });
 
 test("assertExecutionAccess allows the triggering user even when the workflow is gone", async () => {
@@ -472,9 +538,15 @@ test("GET /executions/:id answers 404 for missing and malformed ids without leak
 // POST /workflows/:id/run controller
 // ---------------------------------------------------------------------------
 
-test("POST /workflows/:id/run runs the owner's workflow and creates the execution", async () => {
-  const { runWorkflowController, workflowService, Workflow, WorkflowExecution, User } =
-    await loadModules();
+test("POST /workflows/:id/run runs the owner's workflow through the real execution path", async () => {
+  const {
+    runWorkflowController,
+    Workflow,
+    WorkflowExecution,
+    NodeDefinition,
+    User,
+  } = await loadModules();
+  await registerNoopExecutor();
   const created: Loose = {
     _id: new Types.ObjectId(EXECUTION_ID),
     workflowId: new Types.ObjectId(WORKFLOW_ID),
@@ -482,7 +554,14 @@ test("POST /workflows/:id/run runs the owner's workflow and creates the executio
     status: "running",
     startedAt: new Date(),
   };
-  const state = { findOne: [] as unknown[], create: [] as unknown[], findById: 0, users: 0 };
+  const state = {
+    findOne: [] as unknown[],
+    create: [] as unknown[],
+    workflowFindById: 0,
+    users: 0,
+    executionUpdates: 0,
+    definitionLookups: 0,
+  };
   const workflow = makeWorkflow();
   const restores = [
     stubMethod(Workflow, "findOne", async (filter: unknown) => {
@@ -490,18 +569,26 @@ test("POST /workflows/:id/run runs the owner's workflow and creates the executio
       return workflow;
     }),
     stubMethod(Workflow, "findById", () => {
-      state.findById++;
+      state.workflowFindById++;
       return workflowAuthorChain(new Types.ObjectId(USER_A));
     }),
     stubMethod(WorkflowExecution, "create", async (doc: unknown) => {
       state.create.push(doc);
       return created;
     }),
+    stubMethod(WorkflowExecution, "findByIdAndUpdate", async () => {
+      state.executionUpdates++;
+      return created;
+    }),
+    stubMethod(NodeDefinition, "find", async () => []),
+    stubMethod(NodeDefinition, "findById", async () => {
+      state.definitionLookups++;
+      return noopDefinition();
+    }),
     stubMethod(User, "findById", () => {
       state.users++;
       return fakeUserLookup();
     }),
-    stubMethod(workflowService.runner, "executeAsync", async () => {}),
   ];
 
   try {
@@ -525,15 +612,28 @@ test("POST /workflows/:id/run runs the owner's workflow and creates the executio
     for (const filter of state.findOne) {
       assert.deepEqual(filter, { _id: WORKFLOW_ID, authorId: USER_A });
     }
-    assert.equal(state.findById, 0, "no unchecked Workflow.findById on the run path");
+
+    // The production executeAsync path really ran: the node executed and its
+    // resolved inputs were persisted on the authorized document (save), without
+    // reloading the graph by id.
+    await waitFor(
+      () => workflow.saveCalls > 0 && state.executionUpdates >= 2,
+      "persistResolvedInputs to save and the run to finish"
+    );
+    assert.ok(state.definitionLookups > 0, "the node executor looked up its definition");
+    assert.ok(state.executionUpdates > 0, "the execution was updated");
+    assert.equal(
+      state.workflowFindById,
+      0,
+      "no unchecked Workflow.findById anywhere on the run path"
+    );
   } finally {
     restores.forEach((restore) => restore());
   }
 });
 
 test("POST /workflows/:id/run answers 404 for a non-owner and runs nothing", async () => {
-  const { runWorkflowController, workflowService, Workflow, WorkflowExecution, User } =
-    await loadModules();
+  const { runWorkflowController, Workflow, WorkflowExecution, User } = await loadModules();
   const state = { findOne: [] as unknown[], create: 0, users: 0 };
   const restores = [
     stubMethod(Workflow, "findOne", async (filter: unknown) => {
@@ -547,9 +647,6 @@ test("POST /workflows/:id/run answers 404 for a non-owner and runs nothing", asy
     stubMethod(User, "findById", () => {
       state.users++;
       return fakeUserLookup();
-    }),
-    stubMethod(workflowService.runner, "executeAsync", async () => {
-      throw new Error("runner must not execute for a non-owner");
     }),
   ];
 
@@ -597,7 +694,7 @@ test("POST /workflows/:id/run answers 404 for malformed ids before querying", as
 });
 
 test("POST /workflows/:id/run keeps validation failures as 400 for the owner", async () => {
-  const { runWorkflowController, workflowService, Workflow, WorkflowExecution } = await loadModules();
+  const { runWorkflowController, Workflow, WorkflowExecution } = await loadModules();
   const state = { create: 0 };
   const restores = [
     stubMethod(Workflow, "findOne", async () => makeWorkflow({ nodes: [], edges: [] })),
@@ -605,7 +702,6 @@ test("POST /workflows/:id/run keeps validation failures as 400 for the owner", a
       state.create++;
       return makeExecution();
     }),
-    stubMethod(workflowService.runner, "executeAsync", async () => {}),
   ];
 
   try {
@@ -680,9 +776,15 @@ test("WorkflowRunner.runWorkflowAndWait refuses a foreign expected owner", async
   }
 });
 
-test("WorkflowRunner creates the execution when the expected owner matches", async () => {
-  const { WorkflowRunner, Workflow, WorkflowExecution } = await loadModules();
-  const state = { findOne: [] as unknown[], create: [] as unknown[], findById: 0 };
+test("WorkflowRunner creates the execution and runs the real path when the owner matches", async () => {
+  const { WorkflowRunner, Workflow, WorkflowExecution, NodeDefinition } = await loadModules();
+  await registerNoopExecutor();
+  const state = {
+    findOne: [] as unknown[],
+    create: [] as unknown[],
+    workflowFindById: 0,
+    executionUpdates: 0,
+  };
   const workflow = makeWorkflow();
   const created = makeExecution({ triggeredBy: USER_A });
   const restores = [
@@ -691,33 +793,42 @@ test("WorkflowRunner creates the execution when the expected owner matches", asy
       return workflow;
     }),
     stubMethod(Workflow, "findById", () => {
-      state.findById++;
+      state.workflowFindById++;
       return workflowAuthorChain(new Types.ObjectId(USER_A));
     }),
     stubMethod(WorkflowExecution, "create", async (doc: unknown) => {
       state.create.push(doc);
       return created;
     }),
+    stubMethod(WorkflowExecution, "findByIdAndUpdate", async () => {
+      state.executionUpdates++;
+      return created;
+    }),
+    stubMethod(NodeDefinition, "find", async () => []),
+    stubMethod(NodeDefinition, "findById", async () => noopDefinition()),
   ];
 
   try {
     const runner = new WorkflowRunner();
-    const originalExecuteAsync = runner.executeAsync;
-    (runner as Loose).executeAsync = async () => {};
+    const execution = await runner.runWorkflow(WORKFLOW_ID, USER_A, {
+      expectedOwnerId: USER_A,
+    });
+    assert.equal(execution, created);
 
-    try {
-      const execution = await runner.runWorkflow(WORKFLOW_ID, USER_A, {
-        expectedOwnerId: USER_A,
-      });
-      assert.equal(execution, created);
-    } finally {
-      runner.executeAsync = originalExecuteAsync;
-    }
+    await waitFor(
+      () => workflow.saveCalls > 0 && state.executionUpdates >= 2,
+      "persistResolvedInputs to save and the run to finish"
+    );
 
     assert.deepEqual(state.findOne, [{ _id: WORKFLOW_ID, authorId: USER_A }]);
     assert.equal(state.create.length, 1);
     assert.equal((state.create[0] as Loose).triggeredBy, USER_A);
-    assert.equal(state.findById, 0);
+    assert.ok(state.executionUpdates > 0);
+    assert.equal(
+      state.workflowFindById,
+      0,
+      "the full run path never issues an unchecked Workflow.findById"
+    );
   } finally {
     restores.forEach((restore) => restore());
   }
@@ -808,25 +919,49 @@ test("socket server wires the guarded handler and keeps unsubscribe unconditiona
   assert.match(source, /socket\.on\("unsubscribe:execution"[\s\S]*?socket\.leave\(/);
 });
 
+test("the runner module never reloads the graph with an unchecked Workflow.findById", () => {
+  const source = readFileSync(
+    join(process.cwd(), "src/workflow/execution/WorkflowRunner.ts"),
+    "utf8"
+  );
+  assert.doesNotMatch(source, /Workflow\.findById\(/);
+  assert.match(source, /Workflow\.findOne\(\{ _id: workflowId, authorId: expectedOwnerId \}\)/);
+});
+
 // ---------------------------------------------------------------------------
 // Scheduler / webhook / child paths keep working
 // ---------------------------------------------------------------------------
 
 test("scheduler and email-style runs pass the author as expected owner", async () => {
-  const { workflowService, Workflow, WorkflowExecution, User } = await loadModules();
-  const state = { findOne: [] as unknown[], create: [] as unknown[] };
+  const { workflowService, Workflow, WorkflowExecution, NodeDefinition, User } = await loadModules();
+  await registerNoopExecutor();
+  const state = {
+    findOne: [] as unknown[],
+    create: [] as unknown[],
+    workflowFindById: 0,
+    executionUpdates: 0,
+  };
   const workflow = makeWorkflow({ authorId: new Types.ObjectId(USER_A) });
   const restores = [
     stubMethod(Workflow, "findOne", async (filter: unknown) => {
       state.findOne.push(filter);
       return workflow;
     }),
+    stubMethod(Workflow, "findById", () => {
+      state.workflowFindById++;
+      return workflowAuthorChain(new Types.ObjectId(USER_A));
+    }),
     stubMethod(WorkflowExecution, "create", async (doc: unknown) => {
       state.create.push(doc);
       return makeExecution({ triggeredBy: USER_A });
     }),
+    stubMethod(WorkflowExecution, "findByIdAndUpdate", async () => {
+      state.executionUpdates++;
+      return makeExecution({ triggeredBy: USER_A });
+    }),
+    stubMethod(NodeDefinition, "find", async () => []),
+    stubMethod(NodeDefinition, "findById", async () => noopDefinition()),
     stubMethod(User, "findById", () => fakeUserLookup()),
-    stubMethod(workflowService.runner, "executeAsync", async () => {}),
   ];
 
   try {
@@ -839,6 +974,16 @@ test("scheduler and email-style runs pass the author as expected owner", async (
       { _id: WORKFLOW_ID, authorId },
       { _id: WORKFLOW_ID, authorId },
     ]);
+
+    await waitFor(
+      () => workflow.saveCalls > 0 && state.executionUpdates >= 2,
+      "persistResolvedInputs to save and the run to finish"
+    );
+    assert.equal(
+      state.workflowFindById,
+      0,
+      "scheduled runs never reload the graph by id"
+    );
   } finally {
     restores.forEach((restore) => restore());
   }
@@ -846,7 +991,13 @@ test("scheduler and email-style runs pass the author as expected owner", async (
 
 test("runWebhookWorkflow still runs without a JWT user, using the workflow author", async () => {
   const { workflowService, Workflow, WorkflowExecution, NodeDefinition, User } = await loadModules();
-  const state = { findById: 0, findOne: [] as unknown[], create: [] as unknown[] };
+  await registerNoopExecutor();
+  const state = {
+    findById: 0,
+    findOne: [] as unknown[],
+    create: [] as unknown[],
+    executionUpdates: 0,
+  };
   const workflow = makeWorkflow({ authorId: new Types.ObjectId(USER_A) });
   const restores = [
     stubMethod(Workflow, "findById", async () => {
@@ -858,14 +1009,18 @@ test("runWebhookWorkflow still runs without a JWT user, using the workflow autho
       return workflow;
     }),
     stubMethod(NodeDefinition, "find", async () => [
-      { _id: validNode().nodeDefinitionId, fnKey: "webhook.trigger" },
+      { _id: new Types.ObjectId(DEFINITION_ID), fnKey: "webhook.trigger" },
     ]),
+    stubMethod(NodeDefinition, "findById", async () => noopDefinition()),
     stubMethod(User, "findById", () => fakeUserLookup()),
     stubMethod(WorkflowExecution, "create", async (doc: unknown) => {
       state.create.push(doc);
       return makeExecution({ triggeredBy: USER_A });
     }),
-    stubMethod(workflowService.runner, "executeAsync", async () => {}),
+    stubMethod(WorkflowExecution, "findByIdAndUpdate", async () => {
+      state.executionUpdates++;
+      return makeExecution({ triggeredBy: USER_A });
+    }),
   ];
 
   try {
@@ -877,6 +1032,12 @@ test("runWebhookWorkflow still runs without a JWT user, using the workflow autho
     const doc = state.create[0] as Loose;
     assert.equal(doc.triggeredBy, USER_A.toString());
     assert.deepEqual(state.findOne, [{ _id: WORKFLOW_ID, authorId: USER_A.toString() }]);
+
+    await waitFor(
+      () => workflow.saveCalls > 0 && state.executionUpdates >= 2,
+      "the webhook run to persist resolved inputs and finish"
+    );
+    assert.ok(state.executionUpdates > 0);
   } finally {
     restores.forEach((restore) => restore());
   }
@@ -884,7 +1045,13 @@ test("runWebhookWorkflow still runs without a JWT user, using the workflow autho
 
 test("runChildWorkflow scopes the child to the parent user and refuses a foreign child", async () => {
   const { workflowService, Workflow, WorkflowExecution, NodeDefinition } = await loadModules();
-  const state = { findOne: [] as unknown[], create: [] as unknown[] };
+  await registerNoopExecutor();
+  const state = {
+    findOne: [] as unknown[],
+    create: [] as unknown[],
+    workflowFindById: 0,
+    executionUpdates: 0,
+  };
   const workflow = makeWorkflow({ authorId: new Types.ObjectId(USER_A) });
   const refreshed = makeExecution({ triggeredBy: USER_A });
   const restores = [
@@ -892,13 +1059,21 @@ test("runChildWorkflow scopes the child to the parent user and refuses a foreign
       state.findOne.push(filter);
       return (filter as Loose).authorId === USER_A ? workflow : null;
     }),
+    stubMethod(Workflow, "findById", () => {
+      state.workflowFindById++;
+      return workflowAuthorChain(new Types.ObjectId(USER_A));
+    }),
     stubMethod(NodeDefinition, "find", async () => []),
+    stubMethod(NodeDefinition, "findById", async () => noopDefinition()),
     stubMethod(WorkflowExecution, "create", async (doc: unknown) => {
       state.create.push(doc);
       return makeExecution({ triggeredBy: USER_A, _id: new Types.ObjectId(EXECUTION_ID) });
     }),
+    stubMethod(WorkflowExecution, "findByIdAndUpdate", async () => {
+      state.executionUpdates++;
+      return makeExecution({ triggeredBy: USER_A });
+    }),
     stubMethod(WorkflowExecution, "findById", async () => refreshed),
-    stubMethod(workflowService.runner, "executeAsync", async () => {}),
   ];
 
   try {
@@ -921,6 +1096,11 @@ test("runChildWorkflow scopes the child to the parent user and refuses a foreign
     const filters = state.findOne as Loose[];
     assert.deepEqual(filters[0], { _id: WORKFLOW_ID, authorId: USER_B });
     assert.deepEqual(filters[1], { _id: WORKFLOW_ID, authorId: USER_A });
+
+    // runWorkflowAndWait awaits executeAsync, so the real path already saved.
+    assert.ok(workflow.saveCalls > 0, "the child run persisted resolved inputs");
+    assert.ok(state.executionUpdates > 0);
+    assert.equal(state.workflowFindById, 0, "child runs never reload the graph by id");
   } finally {
     restores.forEach((restore) => restore());
   }
