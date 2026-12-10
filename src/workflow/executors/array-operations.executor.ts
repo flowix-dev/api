@@ -1,21 +1,20 @@
 import { IWorkflowNode } from "../../interfaces/WorkflowNode";
+import { compileExpression } from "../expression";
 import { INodeExecutor, ExecutorResult } from "./registry";
 
 const OPERATIONS = ["push", "join", "filter", "map", "concat", "slice"];
 
 export class ArrayOperationsExecutor implements INodeExecutor {
   async execute(_node: IWorkflowNode, inputs: Record<string, unknown>): Promise<ExecutorResult> {
-    const operation = OPERATIONS.includes(String(inputs.operation))
-      ? String(inputs.operation)
-      : "push";
+    const operation = resolveOperation(inputs.operation);
     const raw = inputs.array;
     if (raw === undefined || raw === null) {
       throw new Error("array es requerido");
     }
-    const array = Array.isArray(raw) ? raw : null;
-    if (array === null) {
-      throw new Error("array debe ser un array o un string");
+    if (!Array.isArray(raw)) {
+      throw new Error("array debe ser un array");
     }
+    const array = raw;
 
     let result: unknown;
     switch (operation) {
@@ -45,19 +44,18 @@ export class ArrayOperationsExecutor implements INodeExecutor {
         break;
       }
       case "filter": {
-        const expression = String(inputs.expression ?? "").trim();
-        if (!expression) {
-          throw new Error("expression es requerido para filter");
-        }
-        result = array.filter((item, index) => Boolean(evaluate(expression, item, index, array)));
+        const expression = readExpression(inputs.expression, "filter");
+        const compiled = compileExpression(expression);
+        result = array.filter((item, index) => Boolean(compiled.evaluate({ item, index, array })));
         break;
       }
       case "map": {
-        const expression = String(inputs.expression ?? "").trim();
-        if (!expression) {
-          throw new Error("expression es requerido para map");
-        }
-        result = array.map((item, index) => evaluate(expression, item, index, array));
+        const expression = readExpression(inputs.expression, "map");
+        const compiled = compileExpression(expression);
+        result = array.map((item, index) => {
+          const value = compiled.evaluate({ item, index, array });
+          return value === undefined ? null : value;
+        });
         break;
       }
       default:
@@ -68,14 +66,23 @@ export class ArrayOperationsExecutor implements INodeExecutor {
   }
 }
 
-function evaluate(expression: string, item: unknown, index: number, array: unknown[]): unknown {
-  try {
-    const fn = new Function("item", "index", "array", `return (${expression});`);
-    return fn(item, index, array);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "expresión inválida";
-    const wrapped = new Error(`Expresión inválida: ${message}`);
-    (wrapped as Error & { cause?: unknown }).cause = error;
-    throw wrapped;
+function resolveOperation(value: unknown): string {
+  if (value === undefined || value === null || value === "") {
+    return "push";
   }
+  const operation = String(value);
+  if (!OPERATIONS.includes(operation)) {
+    throw new Error(
+      `Operación inválida: ${operation}. Valores permitidos: ${OPERATIONS.join(", ")}.`
+    );
+  }
+  return operation;
+}
+
+function readExpression(value: unknown, operation: "filter" | "map"): string {
+  const expression = String(value ?? "").trim();
+  if (!expression) {
+    throw new Error(`expression es requerido para ${operation}`);
+  }
+  return expression;
 }
