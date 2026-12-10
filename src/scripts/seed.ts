@@ -3202,65 +3202,6 @@ const seedNodeDefinitions = [
     ],
   },
   {
-    name: "Mongo Query",
-    title: { en: "Mongo Query", es: "Consulta a MongoDB" },
-    fnKey: "mongo.query",
-    category: "database",
-    version: 1,
-
-    inputs: [
-      {
-        key: "collection",
-        type: NodeDataType.STRING,
-        input: "text",
-        required: true,
-        description: { en: "Collection name", es: "Nombre de la colección" },
-      },
-      {
-        key: "operation",
-        type: NodeDataType.STRING,
-        input: "select",
-        options: ["find", "insertOne", "updateOne", "deleteOne", "count"],
-        required: false,
-        defaultValue: "find",
-        description: { en: "Operation", es: "Operación" },
-      },
-      {
-        key: "query",
-        type: NodeDataType.JSON,
-        input: "textarea",
-        required: false,
-        defaultValue: "{}",
-        description: { en: "Filter (JSON)", es: "Filtro (JSON)" },
-      },
-      {
-        key: "data",
-        type: NodeDataType.JSON,
-        input: "textarea",
-        required: false,
-        description: {
-          en: "Document or update (JSON) for insertOne/updateOne",
-          es: "Documento o update (JSON) para insertOne/updateOne",
-        },
-      },
-      {
-        key: "limit",
-        type: NodeDataType.NUMBER,
-        input: "number",
-        required: false,
-        defaultValue: 100,
-        description: { en: "Maximum documents (find)", es: "Máximo de documentos (find)" },
-      },
-    ],
-    outputs: [
-      {
-        key: "result",
-        type: NodeDataType.ANY,
-        description: { en: "Result of the operation", es: "Resultado de la operación" },
-      },
-    ],
-  },
-  {
     name: "Postgres Query",
     title: { en: "Postgres Query", es: "Consulta a PostgreSQL" },
     fnKey: "postgres.query",

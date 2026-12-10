@@ -26,7 +26,6 @@ import { NotionCreatePageExecutor } from "./notion-create-page.executor";
 import { GoogleSheetsExecutor } from "./google-sheets.executor";
 import { GoogleDocsExecutor } from "./google-docs.executor";
 import { GoogleSlidesExecutor } from "./google-slides.executor";
-import { MongoQueryExecutor } from "./mongo-query.executor";
 import { PostgresQueryExecutor } from "./postgres-query.executor";
 import { MysqlQueryExecutor } from "./mysql-query.executor";
 import { WebhookTriggerExecutor } from "./webhook-trigger.executor";
@@ -103,7 +102,6 @@ executorRegistry.register("notion.createPage", () => new NotionCreatePageExecuto
 executorRegistry.register("google.sheets", () => new GoogleSheetsExecutor());
 executorRegistry.register("google.docs", () => new GoogleDocsExecutor());
 executorRegistry.register("google.slides", () => new GoogleSlidesExecutor());
-executorRegistry.register("mongo.query", () => new MongoQueryExecutor());
 executorRegistry.register("postgres.query", () => new PostgresQueryExecutor());
 executorRegistry.register("mysql.query", () => new MysqlQueryExecutor());
 executorRegistry.register("webhook.trigger", () => new WebhookTriggerExecutor());
@@ -188,7 +186,6 @@ export {
   GoogleSheetsExecutor,
   GoogleDocsExecutor,
   GoogleSlidesExecutor,
-  MongoQueryExecutor,
   PostgresQueryExecutor,
   MysqlQueryExecutor,
   WebhookTriggerExecutor,
