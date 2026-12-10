@@ -1120,7 +1120,8 @@ const seedNodeDefinitions = [
     fnKey: "array.operations",
     category: "data",
     version: 1,
-    publicTool: true,
+    scope: "workflow",
+    publicTool: false,
 
     inputs: [
       {
@@ -1128,7 +1129,7 @@ const seedNodeDefinitions = [
         type: NodeDataType.ANY_ARRAY,
         input: "none",
         required: true,
-        description: { en: "Array or string to operate on", es: "Array o string a operar" },
+        description: { en: "Array to operate on", es: "Array a operar" },
       },
       {
         key: "operation",
@@ -1181,8 +1182,8 @@ const seedNodeDefinitions = [
         input: "textarea",
         required: false,
         description: {
-          en: "JS expression for filter/map. Variables: item, index, array. E.g. item > 5",
-          es: "Expresión JS para filter/map. Variables: item, index, array. Ej: item > 5",
+          en: "Expression for filter/map. Paths: item, index, array. Operators: || && == != === !== > >= < <= + - * / %. Max 512 characters. E.g. item.price > 5 && item.stock > 0",
+          es: "Expresión para filter/map. Rutas: item, index, array. Operadores: || && == != === !== > >= < <= + - * / %. Máximo 512 caracteres. Ej: item.price > 5 && item.stock > 0",
         },
       },
     ],
