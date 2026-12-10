@@ -1,3 +1,4 @@
+import { HydratedDocument } from "mongoose";
 import { IWorkflow } from "../../interfaces/Workflow";
 import { IWorkflowEdge } from "../../interfaces/WorkflowEdge";
 import { INodeExecution, IWorkflowExecution } from "../../interfaces/WorkflowExecution";
@@ -9,6 +10,8 @@ import { DependencyGraph } from "./DependencyGraph";
 import { NodeExecutor } from "./NodeExecutor";
 import { InputResolver } from "./InputResolver";
 import { WorkflowEventEmitter, IWorkflowEventEmitter } from "./WorkflowEventEmitter";
+import { NotFoundError } from "../../errors";
+import { isValidObjectId } from "../../services/execution-access";
 
 export interface RunOptions {
   maxConcurrentNodes?: number;
@@ -16,6 +19,15 @@ export interface RunOptions {
   puterToken?: string | null;
   triggerData?: unknown;
   childInputs?: Record<string, unknown> | null;
+}
+
+/**
+ * Options for a user-facing run. `expectedOwnerId` is the id the caller already
+ * proved access for; the runner filters the graph lookup by it instead of
+ * re-fetching by id unchecked.
+ */
+export interface OwnedRunOptions extends RunOptions {
+  expectedOwnerId: string;
 }
 
 const DEFAULT_OPTIONS: Required<RunOptions> = {
@@ -45,17 +57,36 @@ export class WorkflowRunner {
     return true;
   }
 
+  /**
+   * Loads the graph only when it belongs to `expectedOwnerId`. No unchecked
+   * `Workflow.findById` on the run path: a foreign or missing id is reported as
+   * not found before any execution document or node side effect.
+   */
+  private async loadOwnedWorkflow(
+    workflowId: string,
+    expectedOwnerId: string
+  ): Promise<HydratedDocument<IWorkflow>> {
+    if (!expectedOwnerId || !isValidObjectId(workflowId)) {
+      throw new NotFoundError(`Workflow not found: ${workflowId}`);
+    }
+
+    const workflow = await Workflow.findOne({ _id: workflowId, authorId: expectedOwnerId });
+    if (!workflow) {
+      throw new NotFoundError(`Workflow not found: ${workflowId}`);
+    }
+
+    return workflow;
+  }
+
   async runWorkflow(
     workflowId: string,
     triggeredBy: string,
-    options: RunOptions = {}
+    options: OwnedRunOptions
   ): Promise<IWorkflowExecution> {
-    const opts: Required<RunOptions> = { ...DEFAULT_OPTIONS, ...options };
+    const { expectedOwnerId, ...runOptions } = options;
+    const opts: Required<RunOptions> = { ...DEFAULT_OPTIONS, ...runOptions };
 
-    const workflow = await Workflow.findById(workflowId);
-    if (!workflow) {
-      throw new Error(`Workflow not found: ${workflowId}`);
-    }
+    const workflow = await this.loadOwnedWorkflow(workflowId, expectedOwnerId);
 
     const execution = await WorkflowExecution.create({
       workflowId: workflow._id,
@@ -89,14 +120,12 @@ export class WorkflowRunner {
   async runWorkflowAndWait(
     workflowId: string,
     triggeredBy: string,
-    options: RunOptions = {}
+    options: OwnedRunOptions
   ): Promise<IWorkflowExecution> {
-    const opts: Required<RunOptions> = { ...DEFAULT_OPTIONS, ...options };
+    const { expectedOwnerId, ...runOptions } = options;
+    const opts: Required<RunOptions> = { ...DEFAULT_OPTIONS, ...runOptions };
 
-    const workflow = await Workflow.findById(workflowId);
-    if (!workflow) {
-      throw new Error(`Workflow not found: ${workflowId}`);
-    }
+    const workflow = await this.loadOwnedWorkflow(workflowId, expectedOwnerId);
 
     const execution = await WorkflowExecution.create({
       workflowId: workflow._id,

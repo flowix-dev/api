@@ -2,6 +2,7 @@ import { Server as HttpServer } from "http";
 import { Server, Socket } from "socket.io";
 import { verifyAccessToken } from "./utils/jwt";
 import { IWorkflowEventEmitter } from "./workflow/execution/WorkflowEventEmitter";
+import { assertExecutionAccess, EXECUTION_NOT_FOUND_MESSAGE } from "./services/execution-access";
 
 const CORS_ORIGIN = process.env.CORS_ORIGIN || "http://localhost:3000";
 
@@ -9,6 +10,39 @@ let io: Server | null = null;
 
 interface AuthenticatedSocket extends Socket {
   userId: string;
+}
+
+/** Minimal socket surface the execution subscription needs, so it can be tested. */
+export interface ExecutionSubscriptionSocket {
+  userId: string;
+  join: (room: string) => unknown;
+  emit: (event: string, payload: unknown) => unknown;
+}
+
+function roomForExecution(executionId: unknown): string {
+  return `execution:${typeof executionId === "string" ? executionId : String(executionId)}`;
+}
+
+/**
+ * Joins the caller to `execution:<id>` only after the shared ownership helper
+ * confirms access. A foreign, missing or malformed id joins nothing and emits a
+ * generic `execution:error` to that socket; every rejection is caught so it can
+ * never become an unhandled rejection.
+ */
+export async function subscribeToExecution(
+  socket: ExecutionSubscriptionSocket,
+  executionId: unknown
+): Promise<void> {
+  const room = roomForExecution(executionId);
+  try {
+    await assertExecutionAccess(executionId, socket.userId);
+    await socket.join(room);
+  } catch {
+    socket.emit("execution:error", {
+      executionId: typeof executionId === "string" ? executionId : String(executionId),
+      message: EXECUTION_NOT_FOUND_MESSAGE,
+    });
+  }
 }
 
 function readAccessTokenFromCookie(cookieHeader?: string): string | undefined {
@@ -41,7 +75,9 @@ export function createSocketServer(httpServer: HttpServer): Server {
 
   io.on("connection", (socket: Socket) => {
     socket.on("subscribe:execution", (executionId: string) => {
-      socket.join(`execution:${executionId}`);
+      void subscribeToExecution(socket as unknown as ExecutionSubscriptionSocket, executionId).catch(
+        () => {}
+      );
     });
 
     socket.on("unsubscribe:execution", (executionId: string) => {

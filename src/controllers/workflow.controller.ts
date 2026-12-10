@@ -3,6 +3,7 @@ import { workflowService } from "../services/workflow.service";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
 import { getWorkflowFileByKey } from "../utils/fileStorage";
+import { NotFoundError } from "../errors";
 
 export async function listWorkflows(req: Request, res: Response): Promise<void> {
   try {
@@ -119,7 +120,8 @@ export async function runWorkflow(req: Request, res: Response): Promise<void> {
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to run workflow";
-    res.status(400).json({ message });
+    const status = error instanceof NotFoundError ? 404 : 400;
+    res.status(status).json({ message });
   }
 }
 
@@ -156,8 +158,9 @@ export async function cancelExecution(req: Request, res: Response): Promise<void
 
 export async function getExecution(req: Request, res: Response): Promise<void> {
   try {
-    const executionId = req.params.executionId as string;
-    const execution = await workflowService.getExecution(executionId);
+    const executionId = req.params.executionId;
+    const userId = req.user!.userId;
+    const execution = await workflowService.getExecution(executionId, userId);
 
     res.json({ execution });
   } catch (error: unknown) {
