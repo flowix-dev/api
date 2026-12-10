@@ -8,6 +8,8 @@ import { UploadedFile } from "../workflow/execution/ExecutionContext";
 import { validateWorkflowGraph } from "../workflow/workflow.validation";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
+import { NotFoundError } from "../errors";
+import { assertExecutionAccess, isValidObjectId } from "./execution-access";
 
 export class WorkflowService {
   private readonly runner = new WorkflowRunner();
@@ -21,9 +23,13 @@ export class WorkflowService {
     userId: string,
     options?: { uploadedFile?: UploadedFile; triggerData?: unknown }
   ) {
-    const workflow = await Workflow.findById(workflowId);
+    if (!isValidObjectId(workflowId)) {
+      throw new NotFoundError("Workflow not found");
+    }
+
+    const workflow = await Workflow.findOne({ _id: workflowId, authorId: userId });
     if (!workflow) {
-      throw new Error("Workflow not found");
+      throw new NotFoundError("Workflow not found");
     }
 
     const errors = validateWorkflowGraph(workflow.nodes, workflow.edges);
@@ -33,6 +39,7 @@ export class WorkflowService {
 
     const user = await User.findById(userId).select("puterToken").lean();
     const execution = await this.runner.runWorkflow(workflowId, userId, {
+      expectedOwnerId: userId,
       uploadedFile: options?.uploadedFile,
       puterToken: user?.puterToken ?? undefined,
       triggerData: options?.triggerData,
@@ -61,6 +68,7 @@ export class WorkflowService {
 
     const user = await User.findById(workflow.authorId).select("puterToken").lean();
     const execution = await this.runner.runWorkflow(workflowId, workflow.authorId.toString(), {
+      expectedOwnerId: workflow.authorId.toString(),
       puterToken: user?.puterToken ?? undefined,
       triggerData,
     });
@@ -91,13 +99,12 @@ export class WorkflowService {
     }
   }
 
-  async getExecution(executionId: string) {
-    const execution = await WorkflowExecution.findById(executionId)
-      .populate("workflowId", "name")
-      .populate("triggeredBy", "firstName lastName email");
-    if (!execution) {
-      throw new Error("Execution not found");
-    }
+  async getExecution(executionId: unknown, userId: string) {
+    const execution = await assertExecutionAccess(executionId, userId);
+    await execution.populate([
+      { path: "workflowId", select: "name" },
+      { path: "triggeredBy", select: "firstName lastName email" },
+    ]);
     return execution;
   }
 
@@ -180,7 +187,11 @@ export class WorkflowService {
     childInputs: Record<string, unknown>,
     options: { uploadedFile?: UploadedFile; puterToken?: string | null } = {}
   ): Promise<IWorkflowExecution> {
-    const workflow = await Workflow.findById(workflowId);
+    if (!isValidObjectId(workflowId)) {
+      throw new Error("Workflow hijo no encontrado");
+    }
+
+    const workflow = await Workflow.findOne({ _id: workflowId, authorId: userId });
     if (!workflow) {
       throw new Error("Workflow hijo no encontrado");
     }
@@ -191,6 +202,7 @@ export class WorkflowService {
     }
 
     return this.runner.runWorkflowAndWait(workflowId, userId, {
+      expectedOwnerId: userId,
       uploadedFile: options.uploadedFile,
       puterToken: options.puterToken,
       childInputs,
