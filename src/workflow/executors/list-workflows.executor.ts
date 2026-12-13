@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { Workflow } from "../../models/Workflow";
+import mongoose from "mongoose";
 
 export class ListWorkflowsExecutor implements INodeExecutor {
   async execute(
@@ -20,7 +21,7 @@ export class ListWorkflowsExecutor implements INodeExecutor {
 
     const filter: Record<string, unknown> = {
       authorId: context.userId,
-      parentWorkflowId: includeChildren ? { $exists: true } : null,
+      parentWorkflowId: includeChildren ? mongoose.trusted({ $exists: true }) : null,
     };
 
     if (search) {

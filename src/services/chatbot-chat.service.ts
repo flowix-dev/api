@@ -1,6 +1,7 @@
 import { Chatbot } from "../models/Chatbot";
 import { NodeDefinition } from "../models/NodeDefinition";
 import { User } from "../models/User";
+import mongoose from "mongoose";
 import { IChatbot } from "../interfaces/Chatbot";
 import { INodeDefinition } from "../interfaces/NodeDefinition";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
@@ -181,9 +182,9 @@ export class ChatbotChatService {
       return [];
     }
     return NodeDefinition.find({
-      fnKey: { $in: fnKeys },
+      fnKey: mongoose.trusted({ $in: fnKeys }),
       publicTool: true,
-      scope: { $in: ["chat", "all"] },
+      scope: mongoose.trusted({ $in: ["chat", "all"] }),
     })
       .sort({ category: 1, name: 1 })
       .lean();

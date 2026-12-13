@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
+import mongoose from "mongoose";
 import { User } from "../models/User";
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt";
 import { sendPasswordResetEmail } from "../utils/email";
@@ -183,7 +184,7 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
     const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
     const user = await User.findOne({
       passwordResetToken: hashedToken,
-      passwordResetExpires: { $gt: new Date() },
+      passwordResetExpires: mongoose.trusted({ $gt: new Date() }),
     });
 
     if (!user) {

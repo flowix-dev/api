@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { workflowService } from "../services/workflow.service";
 import { resolveWebhookWait } from "../workflow/executors/webhook-wait.executor";
 import { verifyWebhookSignature } from "../middleware/webhook-auth";
@@ -31,7 +32,7 @@ router.post("/whatsapp", async (req, res) => {
       const defs = await NodeDefinition.find({ fnKey: "whatsapp.trigger" }).lean();
       const ids = defs.map((d) => d._id.toString());
       const workflows = await Workflow.find({
-        "nodes.nodeDefinitionId": { $in: ids },
+        "nodes.nodeDefinitionId": mongoose.trusted({ $in: ids }),
       }).lean();
       for (const wf of workflows) {
         const node = wf.nodes.find((n) => ids.includes(n.nodeDefinitionId.toString()));

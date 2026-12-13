@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { IChat } from "../interfaces/Chat";
 import { IChatFile } from "../interfaces/ChatFile";
 import { IChatMessage, IAttachment, IToolCall } from "../interfaces/ChatMessage";
@@ -257,7 +257,7 @@ export class ChatService {
 
     const validFileIds = (input.fileIds ?? []).filter((id) => Types.ObjectId.isValid(id));
     const referencedFiles = await ChatFile.find({
-      _id: { $in: validFileIds },
+      _id: mongoose.trusted({ $in: validFileIds }),
       chatId: chat._id,
       authorId: userId,
     }).lean();
@@ -310,7 +310,9 @@ export class ChatService {
       const contextBlock = context
         ? `\n\nContexto de los archivos del asistente (fragmentos en orden de documento):\n${context}`
         : "";
-      toolDefinitions = await NodeDefinition.find({ scope: { $in: ["chat", "all"] } }).sort({
+      toolDefinitions = await NodeDefinition.find({
+        scope: mongoose.trusted({ $in: ["chat", "all"] }),
+      }).sort({
         category: 1,
         name: 1,
       });
@@ -336,9 +338,9 @@ export class ChatService {
       toolDefinitions =
         chatbotFnKeys.length > 0
           ? await NodeDefinition.find({
-              fnKey: { $in: chatbotFnKeys },
+              fnKey: mongoose.trusted({ $in: chatbotFnKeys }),
               publicTool: true,
-              scope: { $in: ["chat", "all"] },
+              scope: mongoose.trusted({ $in: ["chat", "all"] }),
             }).sort({ category: 1, name: 1 })
           : [];
       tools = toolDefinitions.map(buildConverseTool);
@@ -351,7 +353,9 @@ export class ChatService {
           .join("\n") || "ninguna";
       system = `${chatbot.systemPrompt}\n\nHerramientas disponibles:\n${chatbotToolLines}${contextBlock}`;
     } else {
-      toolDefinitions = await NodeDefinition.find({ scope: { $in: ["chat", "all"] } }).sort({
+      toolDefinitions = await NodeDefinition.find({
+        scope: mongoose.trusted({ $in: ["chat", "all"] }),
+      }).sort({
         category: 1,
         name: 1,
       });
@@ -669,7 +673,7 @@ export class ChatService {
       }
     }
     const definitions = await NodeDefinition.find({
-      _id: { $in: [...defIds] },
+      _id: mongoose.trusted({ $in: [...defIds] }),
     }).lean();
     const fnKeyById = new Map<string, string>();
     const nameById = new Map<string, string>();

@@ -5,8 +5,7 @@ import { workflowService } from "../../services/workflow.service";
 import { Workflow } from "../../models/Workflow";
 import { NodeDefinition } from "../../models/NodeDefinition";
 import { IWorkflowExecution } from "../../interfaces/WorkflowExecution";
-import { Types } from "mongoose";
-
+import mongoose, { Types } from "mongoose";
 export class RunWorkflowExecutor implements INodeExecutor {
   async execute(
     _node: IWorkflowNode,
@@ -81,7 +80,7 @@ async function readWorkflowOutputs(
   }
 
   const definitions = await NodeDefinition.find({
-    _id: { $in: childWorkflow.nodes.map((node) => node.nodeDefinitionId) },
+    _id: mongoose.trusted({ $in: childWorkflow.nodes.map((node) => node.nodeDefinitionId) }),
   });
   const fnKeyByDefinitionId = new Map<string, string>();
   const nameByDefinitionId = new Map<string, string>();

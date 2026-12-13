@@ -19,6 +19,7 @@ import chatbotRoutes from "./routes/chatbot.routes";
 import publicChatbotRoutes from "./routes/public-chatbot.routes";
 import "./workflow/executors/index";
 import { connectRedis, disconnectRedis, redisHealth } from "./utils/redis";
+import { applyMongooseOptions } from "./utils/mongooseOptions";
 import { createSocketServer, wireWorkflowEvents } from "./socket";
 import { workflowService } from "./services/workflow.service";
 import { workflowScheduler } from "./workflow/WorkflowScheduler";
@@ -32,6 +33,8 @@ const app = express();
 const server = http.createServer(app);
 const PORT = process.env.PORT || 8000;
 const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/flowix";
+
+applyMongooseOptions();
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000", credentials: true }));
 app.use(express.json());

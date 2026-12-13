@@ -1,4 +1,5 @@
 import { Router } from "express";
+import mongoose from "mongoose";
 import { authenticate } from "../middleware/auth";
 import { NodeDefinition } from "../models/NodeDefinition";
 
@@ -18,7 +19,7 @@ router.get("/public-tools", authenticate, async (_req, res) => {
   try {
     const tools = await NodeDefinition.find({
       publicTool: true,
-      scope: { $in: ["chat", "all"] },
+      scope: mongoose.trusted({ $in: ["chat", "all"] }),
     })
       .sort({ category: 1, name: 1 })
       .lean();

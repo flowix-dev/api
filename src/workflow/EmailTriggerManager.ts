@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { NodeDefinition } from "../models/NodeDefinition";
 import { Workflow } from "../models/Workflow";
 import { Credential } from "../models/Credential";
@@ -50,7 +50,7 @@ export class EmailTriggerManager {
     }
 
     const definitions = await NodeDefinition.find({
-      _id: { $in: [...nodeDefinitionIds] },
+      _id: mongoose.trusted({ $in: [...nodeDefinitionIds] }),
     });
     const fnKeyByDefinitionId = new Map<string, string>();
     for (const definition of definitions) {
