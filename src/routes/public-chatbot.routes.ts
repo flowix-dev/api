@@ -1,10 +1,11 @@
-import { Router } from "express";
+import { Request, Response, Router } from "express";
 import multer from "multer";
 import { chatbotChatService } from "../services/chatbot-chat.service";
 import { buildEmbedScript } from "../chatbot-widget";
 import { parseFileBuffer } from "../utils/fileParser";
 import { User } from "../models/User";
 import { Chatbot } from "../models/Chatbot";
+import { PublicChatbotUnauthorizedError } from "../errors";
 
 const router = Router();
 
@@ -12,6 +13,19 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
+
+function sendPublicChatbotError(
+  res: Response,
+  error: unknown,
+  fallbackMessage: string,
+  status: number
+): void {
+  if (error instanceof PublicChatbotUnauthorizedError) {
+    res.status(401).json({ message: error.message });
+    return;
+  }
+  res.status(status).json({ message: error instanceof Error ? error.message : fallbackMessage });
+}
 
 router.get("/:chatbotId/embed.js", async (req, res) => {
   try {
@@ -35,18 +49,14 @@ router.get("/:chatbotId/embed.js", async (req, res) => {
   }
 });
 
-router.get("/:chatbotId/config", async (req, res) => {
+export async function getPublicChatbotConfig(req: Request, res: Response): Promise<void> {
   try {
-    const { chatbotId } = req.params;
-    const token = req.query.token as string;
-
-    if (!token) {
-      res.status(400).json({ message: "Token es requerido" });
-      return;
-    }
-
     const origin = req.headers.origin ?? undefined;
-    const chatbot = await chatbotChatService.validatePublicChatbot(chatbotId, token, origin);
+    const chatbot = await chatbotChatService.validatePublicChatbot(
+      req.params.chatbotId,
+      req.query.token,
+      origin
+    );
 
     res.json({
       chatbot: {
@@ -62,31 +72,25 @@ router.get("/:chatbotId/config", async (req, res) => {
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to load chatbot";
-    res.status(403).json({ message });
+    sendPublicChatbotError(res, error, "Failed to load chatbot", 403);
   }
-});
+}
 
-router.post("/:chatbotId/upload", upload.single("file"), async (req, res) => {
+router.get("/:chatbotId/config", getPublicChatbotConfig);
+
+export async function uploadPublicChatbotFile(req: Request, res: Response): Promise<void> {
   try {
-    const { chatbotId } = req.params;
-    const token = req.body.token as string;
+    const origin = req.headers.origin ?? undefined;
+    const chatbot = await chatbotChatService.validatePublicChatbot(
+      req.params.chatbotId,
+      req.body?.token,
+      origin
+    );
 
-    if (!token) {
-      res.status(400).json({ message: "Token es requerido" });
-      return;
-    }
     if (!req.file) {
       res.status(400).json({ message: "No file uploaded" });
       return;
     }
-
-    const origin = req.headers.origin ?? undefined;
-    const chatbot = await chatbotChatService.validatePublicChatbot(
-      chatbotId as string,
-      token as string,
-      origin
-    );
 
     if (!chatbot.allowFileUpload) {
       res.status(403).json({ message: "Este chatbot no permite subir archivos" });
@@ -107,27 +111,26 @@ router.post("/:chatbotId/upload", upload.single("file"), async (req, res) => {
       format: parsed.format,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to upload file";
-    res.status(400).json({ message });
+    sendPublicChatbotError(res, error, "Failed to upload file", 400);
   }
-});
+}
 
-router.post("/:chatbotId/messages", async (req, res) => {
+router.post("/:chatbotId/upload", upload.single("file"), uploadPublicChatbotFile);
+
+export async function sendPublicChatbotMessage(req: Request, res: Response): Promise<void> {
   try {
-    const { chatbotId } = req.params;
-    const { token, content, history } = req.body as {
-      token?: string;
-      content?: string;
-      history?: Array<{ role: "user" | "assistant"; content: string }>;
-    };
+    const origin = req.headers.origin ?? undefined;
+    const chatbot = await chatbotChatService.validatePublicChatbot(
+      req.params.chatbotId,
+      req.body?.token,
+      origin
+    );
 
-    if (!token || !content?.trim()) {
+    const content = req.body?.content;
+    if (typeof content !== "string" || !content.trim()) {
       res.status(400).json({ message: "Token y content son requeridos" });
       return;
     }
-
-    const origin = req.headers.origin ?? undefined;
-    const chatbot = await chatbotChatService.validatePublicChatbot(chatbotId, token, origin);
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -141,7 +144,7 @@ router.post("/:chatbotId/messages", async (req, res) => {
     try {
       const text = await chatbotChatService.sendMessage(
         chatbot,
-        { content: content.trim(), history },
+        { content: content.trim(), history: req.body?.history },
         {
           onContentDelta: (delta) => sendEvent("content.delta", { delta }),
           onToolStart: (name) => sendEvent("tool.started", { name }),
@@ -157,9 +160,10 @@ router.post("/:chatbotId/messages", async (req, res) => {
 
     res.end();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to send message";
-    res.status(400).json({ message });
+    sendPublicChatbotError(res, error, "Failed to send message", 400);
   }
-});
+}
+
+router.post("/:chatbotId/messages", sendPublicChatbotMessage);
 
 export default router;

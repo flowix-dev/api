@@ -17,6 +17,8 @@ import { streamConverse } from "../chat/puter";
 import { getModelInfo, DEFAULT_MODEL_ID } from "../chat/models";
 import { buildConverseTool, buildToolName } from "../chat/tools";
 import { resolveLocalizedText } from "../utils/localizedText";
+import { PublicChatbotUnauthorizedError } from "../errors";
+import { readPublicChatbotId, readPublicToken, tokenMatches } from "./public-chatbot-token";
 
 const MAX_TOOL_ITERATIONS = 6;
 
@@ -32,13 +34,16 @@ interface PublicChatMessageInput {
 
 export class ChatbotChatService {
   async validatePublicChatbot(
-    chatbotId: string,
-    token: string,
+    chatbotId: unknown,
+    rawToken: unknown,
     origin: string | undefined
   ): Promise<IChatbot> {
-    const chatbot = await Chatbot.findOne({ _id: chatbotId, publicToken: token }).lean();
-    if (!chatbot) {
-      throw new Error("Chatbot no encontrado o token inválido");
+    const id = readPublicChatbotId(chatbotId);
+    const token = readPublicToken(rawToken);
+    const chatbot = await Chatbot.findById(id).lean();
+    const matches = tokenMatches(token, chatbot?.publicToken ?? "");
+    if (!chatbot || !matches) {
+      throw new PublicChatbotUnauthorizedError();
     }
 
     if (chatbot.allowedDomains.length > 0 && origin) {

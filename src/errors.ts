@@ -11,3 +11,10 @@ export class NotFoundError extends Error {
     this.name = "NotFoundError";
   }
 }
+
+export class PublicChatbotUnauthorizedError extends Error {
+  constructor(message = "Chatbot no encontrado o token inválido") {
+    super(message);
+    this.name = "PublicChatbotUnauthorizedError";
+  }
+}
