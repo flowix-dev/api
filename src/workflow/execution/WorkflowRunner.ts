@@ -1,4 +1,4 @@
-import { HydratedDocument } from "mongoose";
+import mongoose, { HydratedDocument } from "mongoose";
 import { IWorkflow } from "../../interfaces/Workflow";
 import { IWorkflowEdge } from "../../interfaces/WorkflowEdge";
 import { INodeExecution, IWorkflowExecution } from "../../interfaces/WorkflowExecution";
@@ -200,7 +200,7 @@ export class WorkflowRunner {
     const semaphore = createSemaphore(opts.maxConcurrentNodes);
 
     const definitions = await NodeDefinition.find({
-      _id: { $in: workflow.nodes.map((node) => node.nodeDefinitionId) },
+      _id: mongoose.trusted({ $in: workflow.nodes.map((node) => node.nodeDefinitionId) }),
     });
     const activationModeByNode = new Map<number, "all" | "any">();
     const fnKeyByNode = new Map<number, string>();

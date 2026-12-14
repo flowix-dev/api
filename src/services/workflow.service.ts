@@ -9,6 +9,7 @@ import { validateWorkflowGraph } from "../workflow/workflow.validation";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
 import { NotFoundError } from "../errors";
+import mongoose from "mongoose";
 import { assertExecutionAccess, isValidObjectId } from "./execution-access";
 
 export class WorkflowService {
@@ -55,7 +56,7 @@ export class WorkflowService {
     }
 
     const definitions = await NodeDefinition.find({
-      _id: { $in: workflow.nodes.map((node) => node.nodeDefinitionId) },
+      _id: mongoose.trusted({ $in: workflow.nodes.map((node) => node.nodeDefinitionId) }),
     });
     if (!definitions.some((def) => def.fnKey === "webhook.trigger")) {
       throw new Error("Workflow does not expose a webhook trigger");

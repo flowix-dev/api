@@ -81,7 +81,10 @@ test("the seed has no mongo.query definition and keeps pruning obsolete rows", (
   // Removing the entry is only enough because the prune deletes definitions
   // whose fnKey is absent from the seed list.
   assert.match(seed, /const seedFnKeys = seedNodeDefinitions\.map\(\(def\) => def\.fnKey\)/);
-  assert.match(seed, /NodeDefinition\.deleteMany\(\{[\s\S]*?fnKey: \{ \$nin: seedFnKeys \}/);
+  assert.match(
+    seed,
+    /NodeDefinition\.deleteMany\(\{[\s\S]*?fnKey: (?:mongoose\.trusted\()?\{ \$nin: seedFnKeys/
+  );
 });
 
 test("chat and chatbot tool lists are definition-driven, not hardcoded", () => {

@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { NodeDefinition } from "../models/NodeDefinition";
 import { Workflow } from "../models/Workflow";
 import { workflowService } from "../services/workflow.service";
@@ -39,7 +40,7 @@ export class WorkflowScheduler {
       }
     }
     const definitions = await NodeDefinition.find({
-      _id: { $in: [...nodeDefinitionIds] },
+      _id: mongoose.trusted({ $in: [...nodeDefinitionIds] }),
     });
     const fnKeyByDefinitionId = new Map<string, string>();
     for (const definition of definitions) {

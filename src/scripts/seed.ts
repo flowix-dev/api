@@ -4027,7 +4027,7 @@ async function seed(): Promise<void> {
 
     const seedFnKeys = seedNodeDefinitions.map((def) => def.fnKey);
     const removed = await NodeDefinition.deleteMany({
-      fnKey: { $nin: seedFnKeys },
+      fnKey: mongoose.trusted({ $nin: seedFnKeys }),
     });
     if (removed.deletedCount > 0) {
       console.log(`  Removed ${removed.deletedCount} obsolete definitions`);

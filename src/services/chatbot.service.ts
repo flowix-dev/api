@@ -1,4 +1,5 @@
 import { randomUUID, randomBytes } from "node:crypto";
+import mongoose from "mongoose";
 import { Chatbot } from "../models/Chatbot";
 import { NodeDefinition } from "../models/NodeDefinition";
 import { User } from "../models/User";
@@ -246,9 +247,9 @@ export class ChatbotService {
       return [];
     }
     const defs = await NodeDefinition.find({
-      fnKey: { $in: fnKeys },
+      fnKey: mongoose.trusted({ $in: fnKeys }),
       publicTool: true,
-      scope: { $in: ["chat", "all"] },
+      scope: mongoose.trusted({ $in: ["chat", "all"] }),
     }).lean();
 
     return defs.map((def) => ({
