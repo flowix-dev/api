@@ -13,12 +13,15 @@ import { WorkflowEventEmitter, IWorkflowEventEmitter } from "./WorkflowEventEmit
 import { NotFoundError } from "../../errors";
 import { isValidObjectId } from "../../services/execution-access";
 
+export const MAX_WHILE_ITERATIONS = 100;
+
 export interface RunOptions {
   maxConcurrentNodes?: number;
   uploadedFile?: UploadedFile | null;
   puterToken?: string | null;
   triggerData?: unknown;
   childInputs?: Record<string, unknown> | null;
+  maxWhileIterations?: number;
 }
 
 /**
@@ -36,6 +39,7 @@ const DEFAULT_OPTIONS: Required<RunOptions> = {
   puterToken: null,
   triggerData: null,
   childInputs: null,
+  maxWhileIterations: MAX_WHILE_ITERATIONS,
 };
 
 export class WorkflowRunner {
@@ -284,6 +288,33 @@ export class WorkflowRunner {
       };
 
       const whileIterations = new Map<number, number>();
+      const maxWhileIterations = resolveMaxWhileIterations(opts.maxWhileIterations);
+
+      const handleProtectedFailure = (
+        failedNodeId: number,
+        failedExec: INodeExecution,
+        protectorId: number | undefined
+      ): void => {
+        if (protectorId === undefined) {
+          return;
+        }
+        abortedProtectors.add(protectorId);
+        context.markCaught(failedNodeId);
+        const protectorGraphNode = graph.getNode(protectorId);
+        if (!protectorGraphNode) {
+          return;
+        }
+        const currentOutputs = context.outputs.get(protectorId) ?? {};
+        context.setOutput(protectorId, {
+          ...currentOutputs,
+          catch: failedExec.error ?? "Unknown error",
+        });
+        for (const edge of protectorGraphNode.outgoingEdges) {
+          if (edge.sourceKey === "catch") {
+            activateEdge(edge);
+          }
+        }
+      };
 
       const getLoopBody = (whileId: number): Set<number> => {
         const whileNode = graph.getNode(whileId);
@@ -390,12 +421,29 @@ export class WorkflowRunner {
 
               if (nodeExec.status === "completed" || nodeExec.status === "skipped") {
                 if (isWhile) {
-                  const iter = whileIterations.get(nodeId) ?? 0;
-                  whileIterations.set(nodeId, iter + 1);
                   const outputs = nodeExec.outputData as Record<string, unknown> | undefined;
                   const shouldContinue = outputs?.condition === true;
-                  for (const edge of graphNode.outgoingEdges) {
-                    if (edge.sourceKey === "true" && shouldContinue) {
+                  if (!shouldContinue) {
+                    whileIterations.delete(nodeId);
+                    for (const edge of graphNode.outgoingEdges) {
+                      if (edge.sourceKey === "false") {
+                        activateEdge(edge);
+                      }
+                    }
+                  } else {
+                    const iterations = whileIterations.get(nodeId) ?? 0;
+                    if (iterations >= maxWhileIterations) {
+                      const message = failWhileNodeExecution(nodeExec, nodeId, maxWhileIterations);
+                      context.markFailed(nodeId);
+                      this.eventEmitter.emit("node.failed", {
+                        executionId,
+                        nodeId,
+                        nodeName: graphNode.node.name,
+                        error: message,
+                      });
+                      handleProtectedFailure(nodeId, nodeExec, protectorId);
+                    } else {
+                      whileIterations.set(nodeId, iterations + 1);
                       const bodyNodes = getLoopBody(nodeId);
                       for (const bid of bodyNodes) {
                         processed.delete(bid);
@@ -406,8 +454,6 @@ export class WorkflowRunner {
                         enqueue(bid);
                       }
                       enqueue(nodeId);
-                    } else if (edge.sourceKey === "false" && !shouldContinue) {
-                      activateEdge(edge);
                     }
                   }
                 } else {
@@ -418,22 +464,8 @@ export class WorkflowRunner {
                     activateEdge(edge);
                   }
                 }
-              } else if (nodeExec.status === "failed" && protectorId !== undefined) {
-                abortedProtectors.add(protectorId);
-                context.markCaught(nodeId);
-                const protectorGraphNode = graph.getNode(protectorId);
-                if (protectorGraphNode) {
-                  const currentOutputs = context.outputs.get(protectorId) ?? {};
-                  context.setOutput(protectorId, {
-                    ...currentOutputs,
-                    catch: nodeExec.error ?? "Unknown error",
-                  });
-                  for (const edge of protectorGraphNode.outgoingEdges) {
-                    if (edge.sourceKey === "catch") {
-                      activateEdge(edge);
-                    }
-                  }
-                }
+              } else if (nodeExec.status === "failed") {
+                handleProtectedFailure(nodeId, nodeExec, protectorId);
               }
             } finally {
               semaphore.release();
@@ -506,6 +538,25 @@ export class WorkflowRunner {
       this.runningContexts.delete(executionId);
     }
   }
+}
+
+function resolveMaxWhileIterations(value: unknown): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1) {
+    return value;
+  }
+  return MAX_WHILE_ITERATIONS;
+}
+
+function failWhileNodeExecution(nodeExec: INodeExecution, nodeId: number, limit: number): string {
+  const message = `While loop exceeded the maximum of ${limit} iterations (node ${nodeId})`;
+  const completedAt = new Date();
+  nodeExec.status = "failed";
+  nodeExec.error = message;
+  nodeExec.completedAt = completedAt;
+  if (nodeExec.startedAt) {
+    nodeExec.duration = completedAt.getTime() - nodeExec.startedAt.getTime();
+  }
+  return message;
 }
 
 function createSemaphore(limit: number) {
