@@ -7,6 +7,8 @@ import type { IWorkflowNode } from "../src/interfaces/WorkflowNode";
 
 process.env.ACCESS_TOKEN_SECRET ??= "test-access-token-secret";
 process.env.REFRESH_TOKEN_SECRET ??= "test-refresh-token-secret";
+process.env.S3_ACCESS_KEY ??= "test-s3-access-key";
+process.env.S3_SECRET_KEY ??= "test-s3-secret-key";
 
 const USER_A = "64b000000000000000000001";
 const USER_B = "64b000000000000000000002";

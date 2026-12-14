@@ -1,5 +1,10 @@
 import { Request, Response } from "express";
 import { workflowChatService } from "../services/workflow-chat.service";
+import { logServerError } from "../utils/errorLog";
+
+const INSUFFICIENT_FUNDS_MESSAGE =
+  "No tenés créditos disponibles en Puter. Añadí créditos en puter.com para poder usar el asistente.";
+const SEND_MESSAGE_ERROR = "Failed to send message";
 
 export class WorkflowChatController {
   private sendEvent(res: Response, event: string, data: unknown): void {
@@ -19,8 +24,8 @@ export class WorkflowChatController {
       const messages = await workflowChatService.getHistory(workflowId, userId);
       res.json({ messages });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to get chat history";
-      res.status(400).json({ message });
+      logServerError("getHistory", error);
+      res.status(400).json({ message: "Failed to get chat history" });
     }
   }
 
@@ -91,13 +96,11 @@ export class WorkflowChatController {
       this.sendEvent(res, "done", { _id: message._id });
       res.end();
     } catch (error) {
-      console.error("[workflow-chat] sendMessage failed:", error);
+      logServerError("sendMessage", error);
       const raw = error instanceof Error ? JSON.stringify(error) : String(error);
       const message = /insufficient_funds|no usage left|insufficient funds/i.test(raw)
-        ? "No tenés créditos disponibles en Puter. Añadí créditos en puter.com para poder usar el asistente."
-        : error instanceof Error
-          ? error.message
-          : "Failed to send message";
+        ? INSUFFICIENT_FUNDS_MESSAGE
+        : SEND_MESSAGE_ERROR;
       if (res.headersSent) {
         this.sendEvent(res, "message.completed", {
           _id: `error-${Date.now()}`,

@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { User } from "../models/User";
 import { getPuterUsage as fetchPuterUsage } from "../chat/puter";
+import { logServerError } from "../utils/errorLog";
 
 export async function updateProfile(req: Request, res: Response): Promise<void> {
   try {
@@ -59,8 +60,8 @@ export async function getPuterUsage(req: Request, res: Response): Promise<void> 
     const usage = await fetchPuterUsage(user.puterToken);
     res.json({ usage });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to fetch Puter usage";
-    res.status(500).json({ message });
+    logServerError("getPuterUsage", error);
+    res.status(500).json({ message: "Failed to fetch Puter usage" });
   }
 }
 
