@@ -218,7 +218,8 @@ const seedNodeDefinitions = [
     fnKey: "http.request",
     category: "actions",
     version: 1,
-    publicTool: true,
+    scope: "workflow",
+    publicTool: false,
     description: {
       en: "Makes an HTTP request (GET/POST/PUT/DELETE/PATCH) to a URL and returns the status, data and response headers.",
       es: "Realiza una solicitud HTTP (GET/POST/PUT/DELETE/PATCH) a una URL y devuelve el status, los datos y los headers de la respuesta.",
