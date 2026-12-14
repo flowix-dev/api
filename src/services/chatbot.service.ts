@@ -14,6 +14,14 @@ import {
   deleteWorkflowFile,
 } from "../utils/fileStorage";
 import { buildChatbotFileKey } from "../utils/fileKeys";
+import {
+  ChatbotPosition,
+  DEFAULT_CHATBOT_POSITION,
+  parseAllowedDomains,
+  parseAvatarUrl,
+  parseChatbotPosition,
+  parsePrimaryColor,
+} from "../chatbot-validation";
 
 export interface UploadedChatbotFile {
   buffer: Buffer;
@@ -47,12 +55,19 @@ export class ChatbotService {
       welcomeMessage?: string;
       placeholder?: string;
       primaryColor?: string;
-      position?: "bottom-left" | "bottom-right";
+      position?: ChatbotPosition;
       autoOpen?: boolean;
       showPoweredBy?: boolean;
       temperature?: number;
     }
   ): Promise<IChatbot> {
+    const primaryColor =
+      input.primaryColor === undefined ? undefined : parsePrimaryColor(input.primaryColor);
+    const position =
+      input.position === undefined
+        ? DEFAULT_CHATBOT_POSITION
+        : parseChatbotPosition(input.position);
+    const allowedDomains = parseAllowedDomains(input.allowedDomains);
     const modelInfo = getModelInfo(input.model ?? "") ?? getModelInfo(DEFAULT_MODEL_ID);
     const tools = await this.validateSafeTools(input.tools ?? []);
 
@@ -66,12 +81,12 @@ export class ChatbotService {
       placeholder: input.placeholder?.trim(),
       allowFileUpload: input.allowFileUpload ?? false,
       tools,
-      primaryColor: input.primaryColor?.trim(),
-      position: input.position ?? "bottom-right",
+      primaryColor,
+      position,
       autoOpen: input.autoOpen ?? false,
       showPoweredBy: input.showPoweredBy ?? true,
       publicToken: randomBytes(24).toString("hex"),
-      allowedDomains: (input.allowedDomains ?? []).map((d) => d.trim()).filter(Boolean),
+      allowedDomains,
       files: [],
     });
   }
@@ -89,7 +104,7 @@ export class ChatbotService {
       welcomeMessage: string;
       placeholder: string;
       primaryColor: string;
-      position: "bottom-left" | "bottom-right";
+      position: ChatbotPosition;
       autoOpen: boolean;
       showPoweredBy: boolean;
       temperature: number;
@@ -100,7 +115,7 @@ export class ChatbotService {
 
     if (input.name !== undefined) updates.name = input.name.trim();
     if (input.systemPrompt !== undefined) updates.systemPrompt = input.systemPrompt.trim();
-    if (input.avatarUrl !== undefined) updates.avatarUrl = input.avatarUrl.trim();
+    if (input.avatarUrl !== undefined) updates.avatarUrl = parseAvatarUrl(input.avatarUrl);
 
     if (input.model !== undefined) {
       const modelInfo = getModelInfo(input.model);
@@ -114,12 +129,13 @@ export class ChatbotService {
     if (input.allowFileUpload !== undefined) updates.allowFileUpload = input.allowFileUpload;
     if (input.welcomeMessage !== undefined) updates.welcomeMessage = input.welcomeMessage?.trim();
     if (input.placeholder !== undefined) updates.placeholder = input.placeholder?.trim();
-    if (input.primaryColor !== undefined) updates.primaryColor = input.primaryColor?.trim();
-    if (input.position !== undefined) updates.position = input.position;
+    if (input.primaryColor !== undefined)
+      updates.primaryColor = parsePrimaryColor(input.primaryColor);
+    if (input.position !== undefined) updates.position = parseChatbotPosition(input.position);
     if (input.autoOpen !== undefined) updates.autoOpen = input.autoOpen;
     if (input.showPoweredBy !== undefined) updates.showPoweredBy = input.showPoweredBy;
     if (input.allowedDomains !== undefined) {
-      updates.allowedDomains = input.allowedDomains.map((d) => d.trim()).filter(Boolean);
+      updates.allowedDomains = parseAllowedDomains(input.allowedDomains);
     }
 
     if (input.tools !== undefined) {

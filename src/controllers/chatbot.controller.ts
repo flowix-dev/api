@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { chatbotService } from "../services/chatbot.service";
 import { IChatbotTool } from "../interfaces/Chatbot";
+import type { ChatbotPosition } from "../chatbot-validation";
 
 export async function listChatbots(req: Request, res: Response): Promise<void> {
   try {
@@ -25,7 +26,7 @@ export async function createChatbot(req: Request, res: Response): Promise<void> 
       welcomeMessage?: string;
       placeholder?: string;
       primaryColor?: string;
-      position?: "bottom-left" | "bottom-right";
+      position?: ChatbotPosition;
       autoOpen?: boolean;
       showPoweredBy?: boolean;
       temperature?: number;

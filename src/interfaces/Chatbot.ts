@@ -1,4 +1,5 @@
 import { Types } from "mongoose";
+import type { ChatbotPosition } from "../chatbot-validation";
 
 export interface IChatbotFile {
   key: string;
@@ -25,7 +26,7 @@ export interface IChatbot {
   allowFileUpload: boolean;
   tools: IChatbotTool[];
   primaryColor?: string;
-  position: "bottom-left" | "bottom-right";
+  position: ChatbotPosition;
   autoOpen: boolean;
   showPoweredBy: boolean;
   publicToken: string;

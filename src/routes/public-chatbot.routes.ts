@@ -7,6 +7,11 @@ import { User } from "../models/User";
 import { Chatbot } from "../models/Chatbot";
 import { PublicChatbotUnauthorizedError } from "../errors";
 import { API_PREFIX } from "../api-prefix";
+import {
+  normalizeAvatarUrl,
+  normalizeChatbotPosition,
+  normalizePrimaryColor,
+} from "../chatbot-validation";
 
 const router = Router();
 
@@ -59,14 +64,15 @@ export async function getPublicChatbotConfig(req: Request, res: Response): Promi
       req.headers.referer
     );
 
+    const avatarUrl = normalizeAvatarUrl(chatbot.avatarUrl);
     res.json({
       chatbot: {
         name: chatbot.name,
-        avatarUrl: chatbot.avatarUrl,
+        ...(avatarUrl !== undefined ? { avatarUrl } : {}),
         welcomeMessage: chatbot.welcomeMessage,
         placeholder: chatbot.placeholder,
-        primaryColor: chatbot.primaryColor,
-        position: chatbot.position,
+        primaryColor: normalizePrimaryColor(chatbot.primaryColor),
+        position: normalizeChatbotPosition(chatbot.position),
         autoOpen: chatbot.autoOpen,
         showPoweredBy: chatbot.showPoweredBy,
         allowFileUpload: chatbot.allowFileUpload,
