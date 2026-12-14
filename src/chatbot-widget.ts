@@ -1,3 +1,10 @@
+import {
+  CHATBOT_POSITIONS,
+  DEFAULT_CHATBOT_POSITION,
+  DEFAULT_PRIMARY_COLOR,
+  PRIMARY_COLOR_REGEX,
+} from "./chatbot-validation";
+
 interface EmbedConfig {
   apiUrl: string;
   chatbotId: string;
@@ -10,6 +17,20 @@ export function buildEmbedScript(config: EmbedConfig): string {
     apiUrl: ${JSON.stringify(config.apiUrl)},
     chatbotId: ${JSON.stringify(config.chatbotId)}
   };
+  var DEFAULT_PRIMARY_COLOR = ${JSON.stringify(DEFAULT_PRIMARY_COLOR)};
+  var DEFAULT_POSITION = ${JSON.stringify(DEFAULT_CHATBOT_POSITION)};
+  var POSITIONS = ${JSON.stringify(CHATBOT_POSITIONS)};
+  var PRIMARY_COLOR_PATTERN = new RegExp(${JSON.stringify(PRIMARY_COLOR_REGEX.source)});
+
+  function sanitizeColor(value) {
+    return typeof value === 'string' && PRIMARY_COLOR_PATTERN.test(value)
+      ? value
+      : DEFAULT_PRIMARY_COLOR;
+  }
+
+  function sanitizePosition(value) {
+    return POSITIONS.indexOf(value) === -1 ? DEFAULT_POSITION : value;
+  }
 
   function getToken() {
     var scripts = document.querySelectorAll('script[data-chatbot]');
@@ -53,9 +74,10 @@ export function buildEmbedScript(config: EmbedConfig): string {
     return div.innerHTML;
   }
 
-  function injectStyles(color) {
+  function injectStyles() {
     var style = document.createElement('style');
     style.textContent = [
+      ':root{--flowix-primary:#010a35}',
       '.flowix-widget{position:fixed;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}',
       '.flowix-launcher{width:56px;height:56px;border-radius:50%;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center;color:#fff;transition:transform .15s ease}',
       '.flowix-launcher:hover{transform:scale(1.05)}',
@@ -70,9 +92,9 @@ export function buildEmbedScript(config: EmbedConfig): string {
       '.flowix-input-wrap{display:flex;gap:8px;padding:10px 12px;border-top:1px solid #e2e6ee;background:#fff}',
       '.flowix-input{flex:1;border:1px solid #e2e6ee;border-radius:20px;padding:8px 14px;outline:none;font-size:13.5px;font-family:inherit;resize:none;overflow:hidden;max-height:120px;color:#0f1a2e}',
       '.flowix-input::placeholder{color:#48556a;opacity:1}',
-      '.flowix-input:focus{border-color:' + color + '}',
+      '.flowix-input:focus{border-color:var(--flowix-primary)}',
       '.flowix-attach{background:none;border:none;cursor:pointer;color:#8792a8;padding:0 4px;display:flex;align-items:center}',
-      '.flowix-attach:hover{color:' + color + '}',
+      '.flowix-attach:hover{color:var(--flowix-primary)}',
       '.flowix-file-chip{font-size:11px;background:#f1f3f8;border:1px solid #e2e6ee;border-radius:8px;padding:4px 8px;color:#48556a;display:flex;align-items:center;gap:6px}',
       '.flowix-file-chip button{background:none;border:none;cursor:pointer;color:#c4453c;font-size:13px;line-height:1}',
       '.flowix-send{border:none;border-radius:50%;width:36px;height:36px;color:#fff;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center}',
@@ -87,10 +109,11 @@ export function buildEmbedScript(config: EmbedConfig): string {
   }
 
   function buildWidget(widgetConfig) {
-    var color = widgetConfig.primaryColor || '#010a35';
-    var position = widgetConfig.position || 'bottom-right';
+    var color = sanitizeColor(widgetConfig.primaryColor);
+    var position = sanitizePosition(widgetConfig.position);
     var isLeft = position === 'bottom-left';
-    injectStyles(color);
+    injectStyles();
+    document.documentElement.style.setProperty('--flowix-primary', color);
 
     var wrap = document.createElement('div');
     wrap.className = 'flowix-widget';
@@ -100,7 +123,7 @@ export function buildEmbedScript(config: EmbedConfig): string {
 
     var launcher = document.createElement('button');
     launcher.className = 'flowix-launcher';
-    launcher.style.background = color;
+    launcher.style.background = 'var(--flowix-primary)';
     launcher.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/></svg>';
     launcher.setAttribute('aria-label', 'Abrir chat');
 
@@ -113,7 +136,7 @@ export function buildEmbedScript(config: EmbedConfig): string {
 
     var header = document.createElement('div');
     header.className = 'flowix-header';
-    header.style.background = color;
+    header.style.background = 'var(--flowix-primary)';
     header.innerHTML = '<span>' + escapeHtml(widgetConfig.name || 'Asistente') + '</span>' +
       '<button class="flowix-close" aria-label="Cerrar">&times;</button>';
 
@@ -136,7 +159,7 @@ export function buildEmbedScript(config: EmbedConfig): string {
     input.placeholder = widgetConfig.placeholder || 'Escribí tu consulta…';
     var send = document.createElement('button');
     send.className = 'flowix-send';
-    send.style.background = color;
+    send.style.background = 'var(--flowix-primary)';
     send.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
     var filesBar = document.createElement('div');
     filesBar.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 6px;background:#fff';
@@ -229,7 +252,7 @@ export function buildEmbedScript(config: EmbedConfig): string {
     function addMessage(role, text) {
       var bubble = document.createElement('div');
       bubble.className = 'flowix-bubble ' + (role === 'user' ? 'flowix-user' : 'flowix-bot');
-      if (role === 'user') bubble.style.background = color;
+      if (role === 'user') bubble.style.background = 'var(--flowix-primary)';
       bubble.textContent = text;
       messages.appendChild(bubble);
       messages.scrollTop = messages.scrollHeight;
