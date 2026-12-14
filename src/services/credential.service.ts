@@ -1,6 +1,34 @@
+import { createHash, randomBytes } from "crypto";
 import { Credential } from "../models/Credential";
+import { OAuthState } from "../models/OAuthState";
 import { CredentialProvider } from "../interfaces/Credential";
-import { signAccessToken } from "../utils/jwt";
+
+export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+const PKCE_PROVIDERS: ReadonlySet<CredentialProvider> = new Set([
+  "gmail",
+  "google",
+  "outlook",
+  "discord",
+]);
+
+export function supportsPkce(provider: CredentialProvider): boolean {
+  return PKCE_PROVIDERS.has(provider);
+}
+
+export function generateOAuthState(): string {
+  return randomBytes(32).toString("hex");
+}
+
+export function hashOAuthState(state: string): string {
+  return createHash("sha256").update(state).digest("hex");
+}
+
+function createPkcePair(): { codeVerifier: string; codeChallenge: string } {
+  const codeVerifier = randomBytes(32).toString("base64url");
+  const codeChallenge = createHash("sha256").update(codeVerifier).digest("base64url");
+  return { codeVerifier, codeChallenge };
+}
 
 interface ProviderConfig {
   clientId: string;
@@ -106,10 +134,18 @@ function assertConfigured(config: ProviderConfig): void {
   }
 }
 
-export function buildAuthUrl(provider: CredentialProvider, userId: string): string {
+export async function buildAuthUrl(provider: CredentialProvider, userId: string): Promise<string> {
   const config = getConfig(provider);
   assertConfigured(config);
-  const state = signAccessToken(userId);
+  const state = generateOAuthState();
+  const pkce = supportsPkce(provider) ? createPkcePair() : null;
+  await OAuthState.create({
+    stateHash: hashOAuthState(state),
+    userId,
+    provider,
+    codeVerifier: pkce?.codeVerifier ?? null,
+    expiresAt: new Date(Date.now() + OAUTH_STATE_TTL_MS),
+  });
   const params = new URLSearchParams({
     client_id: config.clientId,
     redirect_uri: config.redirectUri,
@@ -119,12 +155,17 @@ export function buildAuthUrl(provider: CredentialProvider, userId: string): stri
     prompt: "consent",
     state,
   });
+  if (pkce) {
+    params.set("code_challenge", pkce.codeChallenge);
+    params.set("code_challenge_method", "S256");
+  }
   return `${config.authorizeUrl}?${params.toString()}`;
 }
 
 async function exchangeCode(
   provider: CredentialProvider,
-  code: string
+  code: string,
+  codeVerifier?: string
 ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
   const config = getConfig(provider);
   assertConfigured(config);
@@ -135,6 +176,9 @@ async function exchangeCode(
     code,
     grant_type: "authorization_code",
   });
+  if (typeof codeVerifier === "string" && codeVerifier.length > 0) {
+    body.set("code_verifier", codeVerifier);
+  }
   const response = await fetch(config.tokenUrl, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -201,9 +245,10 @@ async function refreshAccessToken(
 export async function handleCallback(
   userId: string,
   provider: CredentialProvider,
-  code: string
+  code: string,
+  codeVerifier?: string
 ): Promise<void> {
-  const tokens = await exchangeCode(provider, code);
+  const tokens = await exchangeCode(provider, code, codeVerifier);
   const email = await fetchEmail(provider, tokens.accessToken);
   const expiresAt = new Date(Date.now() + tokens.expiresIn * 1000);
 
