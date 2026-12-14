@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { getValidAccessToken } from "../../services/credential.service";
+import { logExecutorError } from "./log-executor-error";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -30,7 +31,7 @@ async function fetchLatestGmailEmail(accessToken: string): Promise<Record<string
     internalDate?: string;
   };
   const headers = msgData.payload?.headers ?? [];
-  let body = "";
+  let body: string;
   const decode = (d?: string) => {
     if (!d) return "";
     try {
@@ -129,7 +130,9 @@ export class GmailTriggerExecutor implements INodeExecutor {
             };
           }
         }
-      } catch {}
+      } catch (error) {
+        logExecutorError("gmail-trigger", "poll", context, error);
+      }
     }
 
     throw new Error(`Gmail Trigger timeout after ${timeout}s - no se recibió ningún email nuevo`);

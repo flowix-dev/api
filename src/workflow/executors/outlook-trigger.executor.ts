@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { getValidAccessToken } from "../../services/credential.service";
+import { logExecutorError } from "./log-executor-error";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -90,7 +91,9 @@ export class OutlookTriggerExecutor implements INodeExecutor {
             };
           }
         }
-      } catch {}
+      } catch (error) {
+        logExecutorError("outlook-trigger", "poll", context, error);
+      }
     }
     throw new Error(`Outlook Trigger timeout after ${timeout}s - no se recibió ningún email nuevo`);
   }

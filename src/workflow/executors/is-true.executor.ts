@@ -7,7 +7,7 @@ export class IsTrueExecutor implements INodeExecutor {
     const value2 = inputs.value2;
     const operation = String(inputs.operation ?? "=");
 
-    let result = false;
+    let result: boolean;
     switch (operation) {
       case "=":
         result = value1 === value2;

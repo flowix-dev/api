@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { getValidAccessToken } from "../../services/credential.service";
+import { logExecutorError } from "./log-executor-error";
 
 export class WhatsAppSendExecutor implements INodeExecutor {
   async execute(
@@ -18,7 +19,9 @@ export class WhatsAppSendExecutor implements INodeExecutor {
       try {
         const cred = await getValidAccessToken(context.userId, "whatsapp");
         accessToken = cred.accessToken;
-      } catch {}
+      } catch (error) {
+        logExecutorError("whatsapp-send", "credentials", context, error);
+      }
     }
 
     if (!phoneNumberId && accessToken) {
@@ -30,7 +33,9 @@ export class WhatsAppSendExecutor implements INodeExecutor {
           const data = (await res.json()) as { data?: Array<{ id: string }> };
           phoneNumberId = data.data?.[0]?.id ?? "";
         }
-      } catch {}
+      } catch (error) {
+        logExecutorError("whatsapp-send", "phone numbers lookup", context, error);
+      }
       if (!phoneNumberId) {
         try {
           const res2 = await fetch("https://graph.facebook.com/v19.0/me?fields=phone_numbers{id}", {
@@ -40,7 +45,9 @@ export class WhatsAppSendExecutor implements INodeExecutor {
             const d2 = (await res2.json()) as { phone_numbers?: { data?: Array<{ id: string }> } };
             phoneNumberId = d2.phone_numbers?.data?.[0]?.id ?? "";
           }
-        } catch {}
+        } catch (error) {
+          logExecutorError("whatsapp-send", "profile phone number lookup", context, error);
+        }
       }
     }
 
