@@ -11,6 +11,7 @@ import {
   putWorkflowFile,
   deleteWorkflowFile,
 } from "../utils/fileStorage";
+import { buildAssistantFileKey } from "../utils/fileKeys";
 
 export interface UploadedAssistantFile {
   buffer: Buffer;
@@ -18,8 +19,6 @@ export interface UploadedAssistantFile {
   mimetype: string;
   size: number;
 }
-
-const ASSISTANT_FILES_PREFIX = "assistant-files";
 
 export class AssistantService {
   async listAssistants(userId: string): Promise<IAssistant[]> {
@@ -113,7 +112,7 @@ export class AssistantService {
     await ensureWorkflowFilesBucket();
 
     const safeName = file.originalname.replace(/[^\w.\- ]/g, "_");
-    const key = `${ASSISTANT_FILES_PREFIX}/${assistantId}/${randomUUID()}-${safeName}`;
+    const key = buildAssistantFileKey(userId, assistantId, `${randomUUID()}-${safeName}`);
     await putWorkflowFile(key, file.buffer, file.mimetype, {
       originalname: safeName,
     });

@@ -13,6 +13,7 @@ import {
   putWorkflowFile,
   deleteWorkflowFile,
 } from "../utils/fileStorage";
+import { buildChatbotFileKey } from "../utils/fileKeys";
 
 export interface UploadedChatbotFile {
   buffer: Buffer;
@@ -20,8 +21,6 @@ export interface UploadedChatbotFile {
   mimetype: string;
   size: number;
 }
-
-const CHATBOT_FILES_PREFIX = "chatbot-files";
 
 export class ChatbotService {
   async listChatbots(userId: string): Promise<IChatbot[]> {
@@ -176,7 +175,7 @@ export class ChatbotService {
     await ensureWorkflowFilesBucket();
 
     const safeName = file.originalname.replace(/[^\w.\- ]/g, "_");
-    const key = `${CHATBOT_FILES_PREFIX}/${chatbotId}/${randomUUID()}-${safeName}`;
+    const key = buildChatbotFileKey(userId, chatbotId, `${randomUUID()}-${safeName}`);
     await putWorkflowFile(key, file.buffer, file.mimetype, { originalname: safeName });
 
     const user = await User.findById(userId).select("puterToken").lean();

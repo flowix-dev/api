@@ -3,6 +3,7 @@ import { workflowService } from "../services/workflow.service";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
 import { getWorkflowFileByKey } from "../utils/fileStorage";
+import { assertFileAccess } from "../services/file-access";
 import { NotFoundError } from "../errors";
 
 export async function listWorkflows(req: Request, res: Response): Promise<void> {
@@ -129,6 +130,7 @@ export async function downloadFile(req: Request, res: Response): Promise<void> {
   try {
     const raw = req.params.key;
     const key = (Array.isArray(raw) ? raw.join("/") : raw).replace(/^\/+/, "");
+    await assertFileAccess(key, req.user!.userId);
     const file = await getWorkflowFileByKey(key);
 
     if (file.contentType) {
@@ -137,10 +139,10 @@ export async function downloadFile(req: Request, res: Response): Promise<void> {
     if (file.name) {
       res.setHeader("Content-Disposition", `inline; filename="${file.name.replace(/["\\]/g, "")}"`);
     }
+    res.setHeader("X-Content-Type-Options", "nosniff");
     res.send(file.body);
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to download file";
-    res.status(404).json({ message });
+  } catch {
+    res.status(404).json({ message: "File not found" });
   }
 }
 

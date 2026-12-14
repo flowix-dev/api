@@ -16,9 +16,13 @@ function resolveFileKey(urlOrKey: string): string {
 
 function nodeIdFromKey(key: string): number | null {
   const segments = key.split("/");
-  if (segments.length === 3 && segments[0] === "workflow-files") {
-    const parsed = Number(segments[2]);
-    return Number.isInteger(parsed) ? parsed : null;
+  if (
+    segments.length === 6 &&
+    segments[0] === "users" &&
+    segments[2] === "workflow-files" &&
+    /^(0|[1-9][0-9]*)$/.test(segments[4])
+  ) {
+    return Number(segments[4]);
   }
   return null;
 }
