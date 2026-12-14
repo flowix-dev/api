@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { getValidAccessToken } from "../../services/credential.service";
+import { contextualError, logExecutorError } from "./log-executor-error";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -114,14 +115,24 @@ export class DiscordTriggerExecutor implements INodeExecutor {
     const channelId = inputs.channelId ? String(inputs.channelId) : undefined;
     const timeout = Number(inputs.timeout ?? 300);
     const deadline = Date.now() + timeout * 1000;
-    const startTime = Date.now();
+    let startTime = Date.now();
     let seenId: string | null = null;
+    let seedToken: string;
     try {
-      const { accessToken } = await getValidAccessToken(context.userId, "discord");
-      const first = await fetchLatestDiscordMessage(accessToken, channelId);
+      const credential = await getValidAccessToken(context.userId, "discord");
+      seedToken = credential.accessToken;
+    } catch (error) {
+      logExecutorError("discord-trigger", "seed auth", context, error);
+      throw contextualError("Discord Trigger auth failed", error);
+    }
+    try {
+      const first = await fetchLatestDiscordMessage(seedToken, channelId);
       seenId = (first?.id as string) ?? null;
-      if (first?.timestamp) startTime as unknown;
-    } catch {}
+      const parsed = first?.timestamp ? new Date(first.timestamp as string).getTime() : Number.NaN;
+      if (Number.isFinite(parsed)) startTime = parsed;
+    } catch (error) {
+      logExecutorError("discord-trigger", "seed fetch", context, error);
+    }
 
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
@@ -148,7 +159,9 @@ export class DiscordTriggerExecutor implements INodeExecutor {
             };
           }
         }
-      } catch {}
+      } catch (error) {
+        logExecutorError("discord-trigger", "poll", context, error);
+      }
     }
     throw new Error(
       `Discord Trigger timeout after ${timeout}s - no se recibió ningún mensaje nuevo`

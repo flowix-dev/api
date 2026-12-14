@@ -2,6 +2,7 @@ import { IWorkflowNode } from "../../interfaces/WorkflowNode";
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { ExecutionContext } from "../execution/ExecutionContext";
 import { getValidAccessToken } from "../../services/credential.service";
+import { contextualError, logExecutorError } from "./log-executor-error";
 
 const POLL_INTERVAL_MS = 5000;
 
@@ -94,11 +95,20 @@ export class SlackTriggerExecutor implements INodeExecutor {
     const deadline = Date.now() + timeout * 1000;
     const startTime = Date.now();
     let seenTs: string | null = null;
+    let seedToken: string;
     try {
-      const { accessToken } = await getValidAccessToken(context.userId, "slack");
-      const first = await fetchLatestSlackMessage(accessToken, channelId);
+      const credential = await getValidAccessToken(context.userId, "slack");
+      seedToken = credential.accessToken;
+    } catch (error) {
+      logExecutorError("slack-trigger", "seed auth", context, error);
+      throw contextualError("Slack Trigger auth failed", error);
+    }
+    try {
+      const first = await fetchLatestSlackMessage(seedToken, channelId);
       seenTs = (first?.ts as string) ?? null;
-    } catch {}
+    } catch (error) {
+      logExecutorError("slack-trigger", "seed fetch", context, error);
+    }
 
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
@@ -122,7 +132,9 @@ export class SlackTriggerExecutor implements INodeExecutor {
           }
           seenTs = latest.ts as string;
         }
-      } catch {}
+      } catch (error) {
+        logExecutorError("slack-trigger", "poll", context, error);
+      }
     }
     throw new Error(`Slack Trigger timeout after ${timeout}s - no se recibió ningún mensaje nuevo`);
   }
