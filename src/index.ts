@@ -9,6 +9,7 @@ import { createApiRouter } from "./api-router";
 import "./workflow/executors/index";
 import { connectRedis, disconnectRedis, redisHealth } from "./utils/redis";
 import { applyMongooseOptions } from "./utils/mongooseOptions";
+import { validateProductionConfig } from "./utils/config";
 import { createSocketServer, wireWorkflowEvents } from "./socket";
 import { workflowService } from "./services/workflow.service";
 import { workflowScheduler } from "./workflow/WorkflowScheduler";
@@ -43,6 +44,7 @@ app.get("/health", async (_req, res) => {
 
 async function start(): Promise<void> {
   try {
+    validateProductionConfig(process.env);
     await mongoose.connect(MONGODB_URI);
     console.log("Connected to MongoDB");
 
