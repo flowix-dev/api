@@ -6,6 +6,7 @@ import { parseFileBuffer } from "../utils/fileParser";
 import { User } from "../models/User";
 import { Chatbot } from "../models/Chatbot";
 import { PublicChatbotUnauthorizedError } from "../errors";
+import { API_PREFIX } from "../api-prefix";
 
 const router = Router();
 
@@ -37,7 +38,7 @@ router.get("/:chatbotId/embed.js", async (req, res) => {
     }
 
     const script = buildEmbedScript({
-      apiUrl: (process.env.FRONTEND_URL || "http://localhost:3000") + "/api",
+      apiUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}${API_PREFIX}`,
       chatbotId,
     });
     res.setHeader("Content-Type", "application/javascript");

@@ -4,19 +4,8 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import mongoose from "mongoose";
-import authRoutes from "./routes/auth.routes";
-import usersRoutes from "./routes/users.routes";
-import workflowRoutes from "./routes/workflow.routes";
-import executionRoutes from "./routes/execution.routes";
-import nodeDefinitionsRoutes from "./routes/node-definitions.routes";
-import chatRoutes from "./routes/chat.routes";
-import modelRoutes from "./routes/model.routes";
-import assistantRoutes from "./routes/assistant.routes";
-import credentialRoutes from "./routes/credential.routes";
-import webhookRoutes from "./routes/webhook.routes";
-import workflowChatRoutes from "./routes/workflow-chat.routes";
-import chatbotRoutes from "./routes/chatbot.routes";
-import publicChatbotRoutes from "./routes/public-chatbot.routes";
+import { API_PREFIX } from "./api-prefix";
+import { createApiRouter } from "./api-router";
 import "./workflow/executors/index";
 import { connectRedis, disconnectRedis, redisHealth } from "./utils/redis";
 import { applyMongooseOptions } from "./utils/mongooseOptions";
@@ -36,30 +25,12 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/flowix
 
 applyMongooseOptions();
 
-const API_PREFIX = process.env.NODE_ENV === "development" ? "/api" : "";
-
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000", credentials: true }));
 app.use(`${API_PREFIX}/webhooks/whatsapp`, express.raw({ type: "*/*" }));
 app.use(express.json());
 app.use(cookieParser());
 
-const api = express.Router();
-
-app.use(API_PREFIX, api);
-
-api.use("/auth", authRoutes);
-api.use("/users", usersRoutes);
-api.use("/workflows", workflowRoutes);
-api.use("/node-definitions", nodeDefinitionsRoutes);
-api.use("/executions", executionRoutes);
-api.use("/chats", chatRoutes);
-api.use("/models", modelRoutes);
-api.use("/assistants", assistantRoutes);
-api.use("/credentials", credentialRoutes);
-api.use("/webhooks", webhookRoutes);
-api.use("/workflow-chat", workflowChatRoutes);
-api.use("/chatbots", publicChatbotRoutes);
-api.use("/chatbots", chatbotRoutes);
+app.use(API_PREFIX, createApiRouter());
 
 app.get("/health", async (_req, res) => {
   const redisStatus = await redisHealth();
