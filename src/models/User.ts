@@ -38,6 +38,11 @@ const userSchema = new Schema<IUser, UserModelType>(
       },
       default: UserRole.USER,
     },
+    tokenVersion: {
+      type: Number,
+      required: true,
+      default: 0,
+    },
     puterToken: {
       type: String,
       default: null,

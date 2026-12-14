@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyAccessToken, TokenPayload } from "../utils/jwt";
+import { User } from "../models/User";
+import { verifyAccessToken, isValidTokenPayload, TokenPayload } from "../utils/jwt";
 
 declare module "express" {
   interface Request {
@@ -7,7 +8,15 @@ declare module "express" {
   }
 }
 
-export function authenticate(req: Request, res: Response, next: NextFunction): void {
+export async function loadActiveAccessPayload(payload: TokenPayload): Promise<TokenPayload | null> {
+  const user = await User.findById(payload.userId).select("tokenVersion").lean();
+  if (!user || Number(user.tokenVersion ?? 0) !== payload.tokenVersion) {
+    return null;
+  }
+  return payload;
+}
+
+export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   const token =
     req.cookies?.accessToken ||
     (req.headers.authorization?.startsWith("Bearer ")
@@ -19,11 +28,28 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
+  let payload: TokenPayload;
   try {
-    const payload = verifyAccessToken(token);
-    req.user = payload;
-    next();
+    const verified = verifyAccessToken(token);
+    if (!isValidTokenPayload(verified)) {
+      res.status(401).json({ message: "Invalid or expired token" });
+      return;
+    }
+    payload = verified;
   } catch {
     res.status(401).json({ message: "Invalid or expired token" });
+    return;
+  }
+
+  try {
+    const active = await loadActiveAccessPayload(payload);
+    if (!active) {
+      res.status(401).json({ message: "Invalid or expired token" });
+      return;
+    }
+    req.user = active;
+    next();
+  } catch {
+    res.status(500).json({ message: "Authentication failed" });
   }
 }
