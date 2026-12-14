@@ -3,6 +3,7 @@ import https from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 
 import type { HttpHop, HttpHopResponse } from "./safe-request";
+import { authorityOf } from "./url-policy";
 
 type ResponseHandler = (response: http.IncomingMessage) => void;
 
@@ -41,7 +42,7 @@ const createRequest = (
   onResponse: ResponseHandler
 ): http.ClientRequest => {
   const lookup = createPinnedLookup(hop.address);
-  const headers = { ...hop.headers, host: hop.servername };
+  const headers = { ...hop.headers, host: authorityOf(target) };
 
   if (target.protocol === "https:") {
     return https.request(

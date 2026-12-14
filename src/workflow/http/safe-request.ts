@@ -43,12 +43,7 @@ export interface SafeRequest {
   sensitiveHeaders?: string[];
 }
 
-export interface SafeResponse {
-  status: number;
-  statusText: string;
-  headers: Record<string, string>;
-  body: string;
-}
+export type SafeResponse = HttpHopResponse;
 
 interface ValidatedHop {
   url: URL;
@@ -142,12 +137,7 @@ export async function safeFetch(
     });
 
     if (!shouldRedirect(response)) {
-      return {
-        status: response.status,
-        statusText: response.statusText,
-        headers: response.headers,
-        body: response.body,
-      };
+      return response;
     }
 
     if (redirects >= MAX_REDIRECTS) {

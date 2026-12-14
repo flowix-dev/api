@@ -15,6 +15,7 @@ import {
   RESOLUTION_MESSAGE,
   SCHEME_MESSAGE,
   assertAllowedUrl,
+  authorityOf,
   classifyAddress,
 } from "../src/workflow/http/url-policy";
 
@@ -279,6 +280,44 @@ test("redirects stop after five hops", async () => {
   assert.equal(harness.counters.transports, 6);
 });
 
+test("a POST redirect chain stops after five hops", async () => {
+  const harness = createHarness();
+  harness.respond(redirectTo("https://loop.example/next", 307));
+
+  await assert.rejects(
+    () => harness.run({ url: "https://loop.example/", method: "POST", body: '{"a":1}' }),
+    { message: REDIRECTS_MESSAGE }
+  );
+
+  assert.equal(harness.counters.transports, 6);
+  assert.equal(harness.hops[5].method, "POST");
+  assert.equal(harness.hops[5].body, '{"a":1}');
+});
+
+test("a relative Location is resolved against the current hop", async () => {
+  const harness = createHarness();
+  harness.respond((hop) =>
+    hop.url === "https://a.example/start" ? redirectTo("/next?page=2") : okResponse()
+  );
+
+  await harness.run({ url: "https://a.example/start" });
+
+  assert.equal(harness.hops[1].url, "https://a.example/next?page=2");
+  assert.equal(harness.hops[1].address, PUBLIC_ADDRESS);
+});
+
+test("303 switches any method to GET without a body", async () => {
+  const harness = createHarness();
+  harness.respond((hop) =>
+    hop.url === "https://origin.example/" ? redirectTo("https://see.example/", 303) : okResponse()
+  );
+
+  await harness.run({ url: "https://origin.example/", method: "PUT", body: '{"a":1}' });
+
+  assert.equal(harness.hops[1].method, "GET");
+  assert.equal(harness.hops[1].body, undefined);
+});
+
 test("a response without a redirect status is returned as a normal response", async () => {
   const harness = createHarness();
   harness.respond({
@@ -386,6 +425,26 @@ test("a public IP literal bypasses the resolver and pins the servername", async 
   assert.equal(harness.counters.resolves, 0);
   assert.equal(harness.hops[0].address, PUBLIC_ADDRESS);
   assert.equal(harness.hops[0].servername, PUBLIC_ADDRESS);
+});
+
+test("an allowed IPv6 literal keeps its brackets in the request URL", async () => {
+  const harness = createHarness();
+
+  await harness.run({ url: "https://[2606:4700::1111]/" });
+
+  assert.equal(harness.counters.resolves, 0);
+  assert.equal(harness.hops[0].url, "https://[2606:4700::1111]/");
+  assert.equal(harness.hops[0].address, "2606:4700::1111");
+  assert.equal(harness.hops[0].servername, "2606:4700::1111");
+});
+
+test("the Host header authority comes from the validated URL", () => {
+  assert.equal(authorityOf(new URL("https://[2606:4700::1111]/")), "[2606:4700::1111]");
+  assert.equal(authorityOf(new URL("http://example.com:443/")), "example.com:443");
+  assert.equal(authorityOf(new URL("https://example.com:8443/")), "example.com:8443");
+  assert.equal(authorityOf(new URL("https://example.com/")), "example.com");
+  assert.equal(authorityOf(new URL("https://example.com:443/")), "example.com");
+  assert.equal(authorityOf(new URL("http://example.com:80/")), "example.com");
 });
 
 test("headers are forwarded without a caller supplied Host header", async () => {

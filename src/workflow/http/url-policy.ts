@@ -96,6 +96,10 @@ function isBlockedHostname(hostname: string): boolean {
   );
 }
 
+export function authorityOf(url: URL): string {
+  return url.host;
+}
+
 export function assertAllowedUrl(rawUrl: string): AllowedUrl {
   let url: URL;
   try {
