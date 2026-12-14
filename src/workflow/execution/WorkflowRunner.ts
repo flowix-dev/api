@@ -284,7 +284,6 @@ export class WorkflowRunner {
       };
 
       const whileIterations = new Map<number, number>();
-      const maxWhileIterations = 100;
 
       const getLoopBody = (whileId: number): Set<number> => {
         const whileNode = graph.getNode(whileId);
