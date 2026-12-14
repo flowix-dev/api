@@ -189,6 +189,7 @@ export class WorkflowRunner {
     const context = new ExecutionContext();
     context.workflowId = execution.workflowId.toString();
     context.userId = execution.triggeredBy.toString();
+    context.executionId = executionId;
     context.uploadedFile = opts.uploadedFile ?? null;
     context.puterToken = opts.puterToken ?? null;
     context.triggerData = opts.triggerData ?? null;

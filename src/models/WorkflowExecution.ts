@@ -1,5 +1,5 @@
 import { model, Schema, Types } from "mongoose";
-import { IWorkflowExecution, INodeExecution } from "../interfaces/WorkflowExecution";
+import { IWorkflowExecution, INodeExecution, IWebhookWait } from "../interfaces/WorkflowExecution";
 import { workflowSchema } from "./Workflow";
 
 const NodeExecutionSchema = new Schema<INodeExecution>(
@@ -48,6 +48,23 @@ const NodeExecutionSchema = new Schema<INodeExecution>(
   }
 );
 
+const WebhookWaitSchema = new Schema<IWebhookWait>(
+  {
+    nodeId: {
+      type: Number,
+    },
+    url: {
+      type: String,
+    },
+    expiresAt: {
+      type: Date,
+    },
+  },
+  {
+    _id: false,
+  }
+);
+
 const workflowExecutionSchema = new Schema<IWorkflowExecution>(
   {
     workflowId: {
@@ -89,6 +106,9 @@ const workflowExecutionSchema = new Schema<IWorkflowExecution>(
     },
     outputData: {
       type: Schema.Types.Mixed,
+    },
+    webhookWait: {
+      type: WebhookWaitSchema,
     },
     nodeExecutions: {
       type: [NodeExecutionSchema],
