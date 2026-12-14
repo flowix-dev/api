@@ -88,7 +88,8 @@ export function getResetTokenIdentifier(req: Request): string | null {
 
 export function getChatbotIdIdentifier(req: Request): string | null {
   const params = req.params as Record<string, unknown> | undefined;
-  return trimmedString(params?.chatbotId);
+  const chatbotId = trimmedString(params?.chatbotId);
+  return chatbotId ? chatbotId.toLowerCase() : null;
 }
 
 function createRule(

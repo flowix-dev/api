@@ -4,6 +4,7 @@ import { OAuthState } from "../models/OAuthState";
 import { CredentialProvider } from "../interfaces/Credential";
 
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+export const OAUTH_CONNECT_ERROR_MESSAGE = "Failed to connect account";
 
 const PKCE_PROVIDERS: ReadonlySet<CredentialProvider> = new Set([
   "gmail",
@@ -252,18 +253,22 @@ export async function handleCallback(
   const email = await fetchEmail(provider, tokens.accessToken);
   const expiresAt = new Date(Date.now() + tokens.expiresIn * 1000);
 
-  await Credential.findOneAndUpdate(
-    { authorId: userId, provider },
-    {
-      $set: {
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken || null,
-        expiresAt,
-        email,
+  try {
+    await Credential.findOneAndUpdate(
+      { authorId: userId, provider },
+      {
+        $set: {
+          accessToken: tokens.accessToken,
+          refreshToken: tokens.refreshToken || null,
+          expiresAt,
+          email,
+        },
       },
-    },
-    { upsert: true, returnDocument: "after" }
-  );
+      { upsert: true, returnDocument: "after" }
+    );
+  } catch {
+    throw new Error(OAUTH_CONNECT_ERROR_MESSAGE);
+  }
 }
 
 export async function getCredentialStatus(

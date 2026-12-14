@@ -38,6 +38,11 @@ function clearAuthCookies(res: Response): void {
   res.clearCookie("refreshToken", COOKIE_OPTIONS);
 }
 
+function respondLoggedOut(res: Response): void {
+  clearAuthCookies(res);
+  res.json({ message: "Logged out successfully" });
+}
+
 export async function register(req: Request, res: Response): Promise<void> {
   try {
     const { firstName, lastName, email, password } = req.body;
@@ -109,11 +114,17 @@ export async function login(req: Request, res: Response): Promise<void> {
 
 export async function logout(req: Request, res: Response): Promise<void> {
   const token: unknown = req.cookies?.refreshToken;
-  if (typeof token === "string") {
-    await revokeSessionByToken(token);
+  if (typeof token !== "string") {
+    respondLoggedOut(res);
+    return;
   }
-  clearAuthCookies(res);
-  res.json({ message: "Logged out successfully" });
+  try {
+    await revokeSessionByToken(token);
+  } catch {
+    respondLoggedOut(res);
+    return;
+  }
+  respondLoggedOut(res);
 }
 
 export async function me(req: Request, res: Response): Promise<void> {
@@ -137,7 +148,7 @@ export async function refresh(req: Request, res: Response): Promise<void> {
   }
 
   try {
-    const rotated = await rotateRefreshToken(rawToken as string);
+    const rotated = await rotateRefreshToken(rawToken);
     if (!rotated) {
       clearAuthCookies(res);
       res.status(401).json({ message: INVALID_REFRESH_MESSAGE });
@@ -213,12 +224,12 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
       return;
     }
 
+    await revokeAllUserSessions(user._id.toString());
     user.password = newPassword;
     user.passwordResetToken = null;
     user.passwordResetExpires = null;
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
-    await revokeAllUserSessions(user._id.toString());
 
     clearAuthCookies(res);
     res.json({ message: "Password has been reset successfully" });
@@ -253,10 +264,10 @@ export async function changePassword(req: Request, res: Response): Promise<void>
       return;
     }
 
+    await revokeAllUserSessions(user._id.toString());
     user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     user.password = newPassword;
     await user.save();
-    await revokeAllUserSessions(user._id.toString());
 
     clearAuthCookies(res);
     res.json({ message: "Password changed successfully" });

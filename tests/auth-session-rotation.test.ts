@@ -612,10 +612,7 @@ test("session service creates, rotates with explicit clock, detects reuse and re
 
     const callsBeforeMalformed = fakeSessions.totalCalls();
     assert.equal(await modules.session.rotateRefreshToken("not-a-token", nextNow), null);
-    assert.equal(
-      await modules.session.rotateRefreshToken(["a".repeat(64)] as unknown as string, nextNow),
-      null
-    );
+    assert.equal(await modules.session.rotateRefreshToken(["a".repeat(64)], nextNow), null);
     await modules.session.revokeSessionByToken("short");
     assert.equal(fakeSessions.totalCalls(), callsBeforeMalformed);
 
@@ -913,6 +910,27 @@ test("logout revokes active and used sessions, clears cookies and is idempotent"
   });
 });
 
+test("logout still clears cookies and returns 200 when session revocation fails", async () => {
+  await withSessionEnv(async ({ baseUrl, fakeUsers, fakeSessions }) => {
+    fakeUsers.addUser({ email: "user@example.com", password: "secret123" });
+    const loginResponse = await postLogin(baseUrl, "user@example.com", "secret123");
+    const refreshToken = assertFreshRefreshCookie(loginResponse);
+    const originalUpdateMany = fakeSessions.updateMany.bind(fakeSessions);
+    fakeSessions.updateMany = async () => {
+      throw new Error("database unavailable");
+    };
+    try {
+      const logoutResponse = await postLogout(baseUrl, refreshToken);
+      assert.equal(logoutResponse.status, 200);
+      assert.deepEqual(await logoutResponse.json(), { message: "Logged out successfully" });
+      assertCookieCleared(logoutResponse, "accessToken");
+      assertCookieCleared(logoutResponse, "refreshToken");
+    } finally {
+      fakeSessions.updateMany = originalUpdateMany;
+    }
+  });
+});
+
 test("changePassword increments tokenVersion, revokes sessions, clears cookies and kills old access and socket tokens", async () => {
   await withSessionEnv(async ({ modules, baseUrl, fakeUsers, fakeSessions }) => {
     const user = fakeUsers.addUser({
@@ -1061,6 +1079,150 @@ test("resetPassword increments tokenVersion, revokes sessions, clears cookies an
     });
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), { message: "Token is invalid or has expired" });
+  });
+});
+
+test("changePassword revokes sessions before saving tokenVersion and rejects refresh during the gap", async () => {
+  await withSessionEnv(async ({ baseUrl, fakeUsers, fakeSessions }) => {
+    const user = fakeUsers.addUser({
+      email: "user@example.com",
+      password: "old-password",
+      tokenVersion: 0,
+    });
+    const loginResponse = await postLogin(baseUrl, "user@example.com", "old-password");
+    const oldAccess = cookieValue(loginResponse, "accessToken");
+    const oldRefresh = assertFreshRefreshCookie(loginResponse);
+    assert.ok(oldAccess !== undefined);
+
+    const order: string[] = [];
+    const originalUpdateMany = fakeSessions.updateMany.bind(fakeSessions);
+    fakeSessions.updateMany = (filter, update) => {
+      order.push("revoke");
+      return originalUpdateMany(filter, update);
+    };
+    let releaseSave: () => void = () => {};
+    let markSaveStarted: () => void = () => {};
+    const saveStarted = new Promise<void>((resolve) => {
+      markSaveStarted = resolve;
+    });
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    user.save = async () => {
+      order.push("save");
+      markSaveStarted();
+      await saveGate;
+      fakeUsers.saves += 1;
+      return user;
+    };
+
+    const changePromise = fetch(`${baseUrl}/api/auth/change-password`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${oldAccess}`,
+      },
+      body: JSON.stringify({
+        currentPassword: "old-password",
+        newPassword: "new-password",
+      }),
+    });
+    await saveStarted;
+
+    const refreshDuringGap = await postRefresh(baseUrl, oldRefresh);
+    assert.equal(refreshDuringGap.status, 401);
+    assert.deepEqual(await refreshDuringGap.json(), {
+      message: "Invalid or expired refresh token",
+    });
+    assertCookieCleared(refreshDuringGap, "accessToken");
+    assertCookieCleared(refreshDuringGap, "refreshToken");
+
+    releaseSave();
+    const changeResponse = await changePromise;
+    assert.equal(changeResponse.status, 200);
+    assert.deepEqual(await changeResponse.json(), {
+      message: "Password changed successfully",
+    });
+    assert.deepEqual(order, ["revoke", "save"]);
+    assert.equal(user.tokenVersion, 1);
+
+    const oldAccessResponse = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${oldAccess}` },
+    });
+    assert.equal(oldAccessResponse.status, 401);
+    assert.deepEqual(await oldAccessResponse.json(), {
+      message: "Invalid or expired token",
+    });
+  });
+});
+
+test("resetPassword revokes sessions before saving tokenVersion and rejects refresh during the gap", async () => {
+  await withSessionEnv(async ({ baseUrl, fakeUsers, fakeSessions }) => {
+    const resetToken = randomToken();
+    const user = fakeUsers.addUser({
+      email: "user@example.com",
+      password: "old-password",
+      tokenVersion: 3,
+      passwordResetToken: sha256(resetToken),
+      passwordResetExpires: new Date(Date.now() + 3_600_000),
+    });
+    const loginResponse = await postLogin(baseUrl, "user@example.com", "old-password");
+    const oldAccess = cookieValue(loginResponse, "accessToken");
+    const oldRefresh = assertFreshRefreshCookie(loginResponse);
+    assert.ok(oldAccess !== undefined);
+
+    const order: string[] = [];
+    const originalUpdateMany = fakeSessions.updateMany.bind(fakeSessions);
+    fakeSessions.updateMany = (filter, update) => {
+      order.push("revoke");
+      return originalUpdateMany(filter, update);
+    };
+    let releaseSave: () => void = () => {};
+    let markSaveStarted: () => void = () => {};
+    const saveStarted = new Promise<void>((resolve) => {
+      markSaveStarted = resolve;
+    });
+    const saveGate = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    user.save = async () => {
+      order.push("save");
+      markSaveStarted();
+      await saveGate;
+      fakeUsers.saves += 1;
+      return user;
+    };
+
+    const resetPromise = fetch(`${baseUrl}/api/auth/reset-password`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: resetToken, newPassword: "new-password" }),
+    });
+    await saveStarted;
+
+    const refreshDuringGap = await postRefresh(baseUrl, oldRefresh);
+    assert.equal(refreshDuringGap.status, 401);
+    assert.deepEqual(await refreshDuringGap.json(), {
+      message: "Invalid or expired refresh token",
+    });
+    assertCookieCleared(refreshDuringGap, "refreshToken");
+
+    releaseSave();
+    const resetResponse = await resetPromise;
+    assert.equal(resetResponse.status, 200);
+    assert.deepEqual(await resetResponse.json(), {
+      message: "Password has been reset successfully",
+    });
+    assert.deepEqual(order, ["revoke", "save"]);
+    assert.equal(user.tokenVersion, 4);
+
+    const oldAccessResponse = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { authorization: `Bearer ${oldAccess}` },
+    });
+    assert.equal(oldAccessResponse.status, 401);
+    assert.deepEqual(await oldAccessResponse.json(), {
+      message: "Invalid or expired token",
+    });
   });
 });
 

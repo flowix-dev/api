@@ -134,6 +134,13 @@ function createAuthApp(modules: RateLimitModules): Express {
   const app = express();
   app.use(express.json());
   app.use(cookieParser());
+  app.use((req, _res, next) => {
+    const simulatedIp = req.headers["x-simulated-ip"];
+    if (typeof simulatedIp === "string" && simulatedIp.length > 0) {
+      Object.defineProperty(req, "ip", { value: simulatedIp, configurable: true });
+    }
+    next();
+  });
   app.use("/api/auth", modules.authRoutes.default);
   return app;
 }
@@ -315,7 +322,7 @@ test("RedisRateLimitStore prefixes keys, sets expiry on first hit and reports re
   );
 });
 
-test("middleware returns 429 with Retry-After and hashes keys without raw identifiers", async () => {
+test("middleware returns 429 with Retry-After and hashes login ip+email keys without raw identifiers", async () => {
   const modules = await load();
   const { MemoryRateLimitStore } = modules.store;
   const inner = new MemoryRateLimitStore({ cleanupIntervalMs: 0 });
@@ -333,7 +340,7 @@ test("middleware returns 429 with Retry-After and hashes keys without raw identi
         name: "login:email-ip",
         limit: 5,
         windowMs: 60_000,
-        identifier: modules.middleware.getEmailIdentifier,
+        identifier: modules.middleware.getLoginEmailIpIdentifier,
       },
     ],
     { store: capturingStore, now: () => now }
@@ -342,15 +349,35 @@ test("middleware returns 429 with Retry-After and hashes keys without raw identi
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     const recorded = createFakeResponse();
     const next = createNextRecorder();
-    const req = createFakeRequest({ body: { email: " A@Example.com " } });
+    const req = createFakeRequest({
+      ip: "203.0.113.7",
+      body: { email: " A@Example.com " },
+    });
     await handler(req, recorded.res, next.next);
     assert.equal(next.called, true, `attempt ${attempt}`);
     assert.equal(recorded.statusCode, 200);
   }
 
+  const otherIp = createFakeResponse();
+  const otherIpNext = createNextRecorder();
+  await handler(
+    createFakeRequest({ ip: "203.0.113.8", body: { email: "a@example.com" } }),
+    otherIp.res,
+    otherIpNext.next
+  );
+  assert.equal(otherIpNext.called, true);
+  assert.equal(otherIp.statusCode, 200);
+
   const limited = createFakeResponse();
   const next = createNextRecorder();
-  await handler(createFakeRequest({ body: { email: "a@example.com" } }), limited.res, next.next);
+  await handler(
+    createFakeRequest({
+      ip: "203.0.113.7",
+      body: { email: "a@example.com" },
+    }),
+    limited.res,
+    next.next
+  );
   assert.equal(limited.statusCode, 429);
   assert.deepEqual(limited.body, { message: modules.middleware.RATE_LIMIT_MESSAGE });
   assert.equal(next.called, false);
@@ -358,11 +385,12 @@ test("middleware returns 429 with Retry-After and hashes keys without raw identi
   assert.ok(Number.isInteger(retryAfter));
   assert.ok(retryAfter >= 1 && retryAfter <= 60);
 
-  const expectedKey = `rl:login:email-ip:${sha256("a@example.com")}`;
-  assert.deepEqual(keys, Array(6).fill(expectedKey));
+  const expectedKey = `rl:login:email-ip:${sha256("203.0.113.7:a@example.com")}`;
+  const otherIpKey = `rl:login:email-ip:${sha256("203.0.113.8:a@example.com")}`;
+  assert.deepEqual(keys, [...Array(5).fill(expectedKey), otherIpKey, expectedKey]);
   for (const key of keys) {
     assert.doesNotMatch(key, /a@example\.com/i);
-    assert.doesNotMatch(key, /203\.0\.113\.7/);
+    assert.doesNotMatch(key, /203\.0\.113\./);
   }
 });
 
@@ -391,11 +419,22 @@ test("middleware skips malformed identifiers and still applies the IP rule", asy
         windowMs: 60_000,
         identifier: modules.middleware.getEmailIdentifier,
       },
+      {
+        name: "token-rule",
+        limit: 1,
+        windowMs: 60_000,
+        identifier: modules.middleware.getResetTokenIdentifier,
+      },
     ],
     { store: capturingStore, now: () => 20_000 }
   );
 
-  const bodies: unknown[] = [{}, { email: 42 }, { email: ["a@example.com"] }, { email: null }];
+  const bodies: unknown[] = [
+    {},
+    { email: 42 },
+    { email: ["a@example.com"], token: ["reset-token"] },
+    { email: null, token: 7 },
+  ];
   for (const body of bodies) {
     const recorded = createFakeResponse();
     const next = createNextRecorder();
@@ -406,6 +445,48 @@ test("middleware skips malformed identifiers and still applies the IP rule", asy
 
   const expectedIpKey = `rl:ip-rule:${sha256("203.0.113.7")}`;
   assert.deepEqual(keys, Array(bodies.length).fill(expectedIpKey));
+});
+
+test("chatbot identifiers normalize hex casing so variants share the per-chatbot bucket", async () => {
+  const modules = await load();
+  const { MemoryRateLimitStore } = modules.store;
+  const inner = new MemoryRateLimitStore({ cleanupIntervalMs: 0 });
+  const keys: string[] = [];
+  const capturingStore = {
+    async hit(key: string, windowMs: number, now: number) {
+      keys.push(key);
+      return inner.hit(key, windowMs, now);
+    },
+  };
+  const handler = modules.middleware.createRateLimitMiddleware(
+    [
+      {
+        name: "chatbot-messages:chatbot",
+        limit: 1,
+        windowMs: 60_000,
+        identifier: modules.middleware.getChatbotIdIdentifier,
+      },
+    ],
+    { store: capturingStore, now: () => 25_000 }
+  );
+  const lower = "507f1f77bcf86cd799439011";
+  const upper = "507F1F77BCF86CD799439011";
+
+  const first = createFakeResponse();
+  const firstNext = createNextRecorder();
+  await handler(createFakeRequest({ params: { chatbotId: lower } }), first.res, firstNext.next);
+  assert.equal(firstNext.called, true);
+  assert.equal(first.statusCode, 200);
+
+  const second = createFakeResponse();
+  const secondNext = createNextRecorder();
+  await handler(createFakeRequest({ params: { chatbotId: upper } }), second.res, secondNext.next);
+  assert.equal(secondNext.called, false);
+  assert.equal(second.statusCode, 429);
+  assert.deepEqual(second.body, { message: modules.middleware.RATE_LIMIT_MESSAGE });
+
+  const expectedKey = `rl:chatbot-messages:chatbot:${sha256(lower)}`;
+  assert.deepEqual(keys, [expectedKey, expectedKey]);
 });
 
 test("middleware falls back to memory when the injected store throws", async () => {
@@ -500,6 +581,49 @@ test("login limits 20 requests per IP and ignores X-Forwarded-For", async () => 
       { "x-forwarded-for": "10.0.0.99" }
     );
     await assertRateLimitedResponse(limited);
+  });
+});
+
+test("login keeps 5 attempts per email+IP on separate IPs while each IP consumes its own login:ip bucket", async () => {
+  await withAuthRoutes(async ({ baseUrl }) => {
+    const email = "shared@x.com";
+    for (const ip of ["198.51.100.11", "198.51.100.12"]) {
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        const response = await postJson(
+          baseUrl,
+          "/api/auth/login",
+          { email, password: "password123" },
+          { "x-simulated-ip": ip }
+        );
+        assert.equal(response.status, 401, `${ip} attempt ${attempt}`);
+      }
+      const limited = await postJson(
+        baseUrl,
+        "/api/auth/login",
+        { email, password: "password123" },
+        { "x-simulated-ip": ip }
+      );
+      await assertRateLimitedResponse(limited);
+    }
+
+    for (const ip of ["198.51.100.11", "198.51.100.12"]) {
+      for (let index = 0; index < 14; index += 1) {
+        const response = await postJson(
+          baseUrl,
+          "/api/auth/login",
+          { email: `distinct-${ip}-${index}@x.com`, password: "password123" },
+          { "x-simulated-ip": ip }
+        );
+        assert.equal(response.status, 401, `${ip} distinct ${index + 1}`);
+      }
+      const limitedIp = await postJson(
+        baseUrl,
+        "/api/auth/login",
+        { email: `distinct-${ip}-15@x.com`, password: "password123" },
+        { "x-simulated-ip": ip }
+      );
+      await assertRateLimitedResponse(limitedIp);
+    }
   });
 });
 
@@ -828,7 +952,7 @@ test("public chatbot messages limits 60 per minute per chatbot across IPs", asyn
 
     const limited = await postJson(
       baseUrl,
-      `/api/chatbots/${CHATBOT_ID}/messages`,
+      `/api/chatbots/${CHATBOT_ID.toUpperCase()}/messages`,
       { token: TOKEN, content: "hola" },
       { "x-simulated-ip": "198.51.100.4" }
     );
@@ -878,7 +1002,7 @@ test("public chatbot upload allows 10 per 15 min per IP and 30 per chatbot, reje
 
     const limitedChatbot = await postJson(
       baseUrl,
-      `/api/chatbots/${CHATBOT_ID}/upload`,
+      `/api/chatbots/${CHATBOT_ID.toUpperCase()}/upload`,
       { token: TOKEN },
       { "x-simulated-ip": "198.51.100.4" }
     );

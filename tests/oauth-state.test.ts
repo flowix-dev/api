@@ -366,12 +366,18 @@ test("buildAuthUrl stores random single-use state with PKCE for capable provider
       assert.ok(remaining <= STATE_TTL_MS + 5_000);
     }
 
+    const docsBefore = states.docs.length;
     const firstUrl = await modules.service.buildAuthUrl("google", USER_ID);
     const secondUrl = await modules.service.buildAuthUrl("google", USER_ID);
     const firstState = new URL(firstUrl).searchParams.get("state");
     const secondState = new URL(secondUrl).searchParams.get("state");
     assert.ok(firstState !== null && secondState !== null);
     assert.notEqual(firstState, secondState);
+    assert.equal(states.docs.length, docsBefore + 2);
+    assert.equal(states.docs[docsBefore].stateHash, sha256(firstState));
+    assert.equal(states.docs[docsBefore + 1].stateHash, sha256(secondState));
+    assert.equal(states.docs[docsBefore].provider, "google");
+    assert.equal(states.docs[docsBefore + 1].provider, "google");
   });
 });
 
@@ -692,4 +698,52 @@ test("a failed exchange consumes the state and cannot be retried", async () => {
       assert.equal(context.fetchStub.calls.length, 1);
     }
   );
+});
+
+test("oauth callback hides unexpected database errors behind a generic message", async () => {
+  await withCallbackEnv(successResponder, async (context) => {
+    const original = context.modules.OAuthState.findOneAndDelete;
+    context.modules.OAuthState.findOneAndDelete = (async () => {
+      throw new Error("MongoServerError: secret state detail");
+    }) as unknown as typeof context.modules.OAuthState.findOneAndDelete;
+    try {
+      const response = await fetch(
+        callbackUrl(context.baseUrl, "gmail", { code: "auth-code", state: randomState() }),
+        { redirect: "manual" }
+      );
+      assert.equal(response.status, 400);
+      const text = await response.text();
+      assert.equal(text, "Failed to connect account");
+      assert.doesNotMatch(text, /MongoServerError|secret/);
+      assert.equal(context.credentialCalls.length, 0);
+      assert.equal(context.fetchStub.calls.length, 0);
+    } finally {
+      context.modules.OAuthState.findOneAndDelete = original;
+    }
+  });
+
+  await withCallbackEnv(successResponder, async (context) => {
+    const rawState = randomState();
+    context.states.addState({
+      state: rawState,
+      userId: USER_ID,
+      provider: "gmail",
+      codeVerifier: "verifier-value",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    context.modules.Credential.findOneAndUpdate = (async () => {
+      throw new Error("MongoServerError: secret credential detail");
+    }) as unknown as typeof context.modules.Credential.findOneAndUpdate;
+
+    const response = await fetch(
+      callbackUrl(context.baseUrl, "gmail", { code: "auth-code", state: rawState }),
+      { redirect: "manual" }
+    );
+    assert.equal(response.status, 400);
+    const text = await response.text();
+    assert.equal(text, "Failed to connect account");
+    assert.doesNotMatch(text, /MongoServerError|secret/);
+    assert.equal(context.states.docs.length, 0);
+    assert.equal(context.fetchStub.calls.length, 2);
+  });
 });

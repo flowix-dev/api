@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import {
+  OAUTH_CONNECT_ERROR_MESSAGE,
   buildAuthUrl,
   deleteCredential,
   getCredentialStatus,
@@ -58,10 +59,16 @@ export async function oauthCallback(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const record = await OAuthState.findOneAndDelete({
-      stateHash: hashOAuthState(state),
-      provider,
-    });
+    let record: Awaited<ReturnType<typeof OAuthState.findOneAndDelete>>;
+    try {
+      record = await OAuthState.findOneAndDelete({
+        stateHash: hashOAuthState(state),
+        provider,
+      });
+    } catch {
+      res.status(400).send(OAUTH_CONNECT_ERROR_MESSAGE);
+      return;
+    }
     const hasValidUser = record !== null && typeof record.userId?.toString === "function";
     const expiresAt = record?.expiresAt;
     const isExpired = typeof expiresAt?.getTime !== "function" || expiresAt.getTime() <= Date.now();
@@ -78,7 +85,7 @@ export async function oauthCallback(req: Request, res: Response): Promise<void> 
     );
     res.redirect(`${process.env.CORS_ORIGIN || "http://localhost:3000"}/profile`);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to connect account";
+    const message = error instanceof Error ? error.message : OAUTH_CONNECT_ERROR_MESSAGE;
     res.status(400).send(message);
   }
 }

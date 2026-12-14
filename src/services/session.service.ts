@@ -36,7 +36,7 @@ export async function createSession(userId: string, now: Date = new Date()): Pro
 }
 
 export async function rotateRefreshToken(
-  rawToken: string,
+  rawToken: unknown,
   now: Date = new Date()
 ): Promise<{ userId: string; refreshToken: string } | null> {
   if (!isValidRefreshToken(rawToken)) {
