@@ -1,6 +1,9 @@
 import { Request, Response, Router } from "express";
 import multer from "multer";
-import { chatbotChatService } from "../services/chatbot-chat.service";
+import {
+  PUBLIC_CHAT_UNAVAILABLE_MESSAGE,
+  chatbotChatService,
+} from "../services/chatbot-chat.service";
 import { buildEmbedScript } from "../chatbot-widget";
 import { parseFileBuffer } from "../utils/fileParser";
 import { User } from "../models/User";
@@ -17,6 +20,7 @@ import {
   normalizeChatbotPosition,
   normalizePrimaryColor,
 } from "../chatbot-validation";
+import { logServerError } from "../utils/errorLog";
 
 const router = Router();
 
@@ -29,13 +33,19 @@ function sendPublicChatbotError(
   res: Response,
   error: unknown,
   fallbackMessage: string,
-  status: number
+  status: number,
+  handler: string
 ): void {
   if (error instanceof PublicChatbotUnauthorizedError) {
     res.status(401).json({ message: error.message });
     return;
   }
-  res.status(status).json({ message: error instanceof Error ? error.message : fallbackMessage });
+  if (error instanceof Error && error.message === "Dominio no permitido") {
+    res.status(status).json({ message: error.message });
+    return;
+  }
+  logServerError(handler, error);
+  res.status(status).json({ message: fallbackMessage });
 }
 
 router.get("/:chatbotId/embed.js", async (req, res) => {
@@ -84,7 +94,7 @@ export async function getPublicChatbotConfig(req: Request, res: Response): Promi
       },
     });
   } catch (error) {
-    sendPublicChatbotError(res, error, "Failed to load chatbot", 403);
+    sendPublicChatbotError(res, error, "Failed to load chatbot", 403, "getPublicChatbotConfig");
   }
 }
 
@@ -123,7 +133,7 @@ export async function uploadPublicChatbotFile(req: Request, res: Response): Prom
       format: parsed.format,
     });
   } catch (error) {
-    sendPublicChatbotError(res, error, "Failed to upload file", 400);
+    sendPublicChatbotError(res, error, "Failed to upload file", 400, "uploadPublicChatbotFile");
   }
 }
 
@@ -171,13 +181,13 @@ export async function sendPublicChatbotMessage(req: Request, res: Response): Pro
       sendEvent("message.completed", { content: text });
       sendEvent("done", {});
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      sendEvent("error", { message });
+      logServerError("sendPublicChatbotMessage", error);
+      sendEvent("error", { message: PUBLIC_CHAT_UNAVAILABLE_MESSAGE });
     }
 
     res.end();
   } catch (error) {
-    sendPublicChatbotError(res, error, "Failed to send message", 400);
+    sendPublicChatbotError(res, error, "Failed to send message", 400, "sendPublicChatbotMessage");
   }
 }
 
