@@ -1,10 +1,13 @@
+# Local-development compose only. All published ports are bound to 127.0.0.1.
+# Never expose this compose on a public interface or server.
+# Production uses docker-compose.prod.yml.
 services:
   mongodb:
     image: mongo:7.0
     container_name: flowix-mongodb
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongodb_data:/data/db
 
@@ -13,7 +16,7 @@ services:
     container_name: flowix-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: ["redis-server", "--save", "", "--appendonly", "no"]
 
   localstack:
@@ -21,8 +24,8 @@ services:
     container_name: flowix-localstack
     restart: unless-stopped
     ports:
-      - "4566:4566"
-      - "4571:4571"
+      - "127.0.0.1:4566:4566"
+      - "127.0.0.1:4571:4571"
     environment:
       SERVICES: s3,sqs
       DEFAULT_REGION: us-east-1
