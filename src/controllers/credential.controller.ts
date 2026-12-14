@@ -1,12 +1,17 @@
 import { Request, Response } from "express";
 import {
+  OAUTH_CONNECT_ERROR_MESSAGE,
   buildAuthUrl,
   deleteCredential,
   getCredentialStatus,
   handleCallback,
+  hashOAuthState,
 } from "../services/credential.service";
 import { CredentialProvider } from "../interfaces/Credential";
-import { verifyAccessToken } from "../utils/jwt";
+import { OAuthState } from "../models/OAuthState";
+
+const OAUTH_STATE_PATTERN = /^[0-9a-f]{64}$/;
+const INVALID_STATE_MESSAGE = "Invalid or expired state";
 
 function parseProvider(value: string | undefined): CredentialProvider | null {
   if (
@@ -29,7 +34,7 @@ export async function getAuthUrl(req: Request, res: Response): Promise<void> {
       res.status(400).json({ message: "Invalid provider" });
       return;
     }
-    const url = buildAuthUrl(provider, req.user!.userId);
+    const url = await buildAuthUrl(provider, req.user!.userId);
     res.json({ url });
   } catch (error: unknown) {
     res.status(400).json({
@@ -41,31 +46,46 @@ export async function getAuthUrl(req: Request, res: Response): Promise<void> {
 export async function oauthCallback(req: Request, res: Response): Promise<void> {
   try {
     const provider = parseProvider(req.params.provider as string);
-    const code = req.query.code as string | undefined;
-    const state = req.query.state as string | undefined;
+    const rawCode = req.query.code;
+    const code = typeof rawCode === "string" ? rawCode : null;
     if (!provider || !code) {
       res.status(400).send("Missing provider or code");
       return;
     }
 
-    let userId: string;
-    if (state) {
-      try {
-        const payload = verifyAccessToken(state);
-        userId = payload.userId;
-      } catch {
-        res.status(401).send("Invalid or expired state token");
-        return;
-      }
-    } else {
-      res.status(401).send("Missing state token");
+    const state = req.query.state;
+    if (typeof state !== "string" || !OAUTH_STATE_PATTERN.test(state)) {
+      res.status(401).send(INVALID_STATE_MESSAGE);
       return;
     }
 
-    await handleCallback(userId, provider, code);
+    let record: Awaited<ReturnType<typeof OAuthState.findOneAndDelete>>;
+    try {
+      record = await OAuthState.findOneAndDelete({
+        stateHash: hashOAuthState(state),
+        provider,
+      });
+    } catch {
+      res.status(400).send(OAUTH_CONNECT_ERROR_MESSAGE);
+      return;
+    }
+    const hasValidUser = record !== null && typeof record.userId?.toString === "function";
+    const expiresAt = record?.expiresAt;
+    const isExpired = typeof expiresAt?.getTime !== "function" || expiresAt.getTime() <= Date.now();
+    if (!record || record.provider !== provider || isExpired || !hasValidUser) {
+      res.status(401).send(INVALID_STATE_MESSAGE);
+      return;
+    }
+
+    await handleCallback(
+      record.userId.toString(),
+      provider,
+      code,
+      record.codeVerifier ?? undefined
+    );
     res.redirect(`${process.env.CORS_ORIGIN || "http://localhost:3000"}/profile`);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to connect account";
+    const message = error instanceof Error ? error.message : OAUTH_CONNECT_ERROR_MESSAGE;
     res.status(400).send(message);
   }
 }

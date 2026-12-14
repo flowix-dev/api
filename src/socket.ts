@@ -1,6 +1,7 @@
 import { Server as HttpServer } from "http";
 import { Server, Socket } from "socket.io";
-import { verifyAccessToken } from "./utils/jwt";
+import { verifyAccessToken, isValidTokenPayload, TokenPayload } from "./utils/jwt";
+import { loadActiveAccessPayload } from "./middleware/auth";
 import { IWorkflowEventEmitter } from "./workflow/execution/WorkflowEventEmitter";
 import { assertExecutionAccess, EXECUTION_NOT_FOUND_MESSAGE } from "./services/execution-access";
 
@@ -51,6 +52,22 @@ function readAccessTokenFromCookie(cookieHeader?: string): string | undefined {
   return match?.[1];
 }
 
+export async function authenticateSocketToken(token: string): Promise<TokenPayload> {
+  try {
+    const payload = verifyAccessToken(token);
+    if (!isValidTokenPayload(payload)) {
+      throw new Error("Invalid or expired token");
+    }
+    const active = await loadActiveAccessPayload(payload);
+    if (!active) {
+      throw new Error("Invalid or expired token");
+    }
+    return active;
+  } catch {
+    throw new Error("Invalid or expired token");
+  }
+}
+
 export function createSocketServer(httpServer: HttpServer): Server {
   io = new Server(httpServer, {
     cors: { origin: CORS_ORIGIN, credentials: true },
@@ -64,20 +81,22 @@ export function createSocketServer(httpServer: HttpServer): Server {
     if (!token) {
       return next(new Error("Authentication required"));
     }
-    try {
-      const payload = verifyAccessToken(token as string);
-      (socket as AuthenticatedSocket).userId = payload.userId;
-      next();
-    } catch {
-      next(new Error("Invalid or expired token"));
-    }
+    authenticateSocketToken(token as string)
+      .then((payload) => {
+        (socket as AuthenticatedSocket).userId = payload.userId;
+        next();
+      })
+      .catch(() => {
+        next(new Error("Invalid or expired token"));
+      });
   });
 
   io.on("connection", (socket: Socket) => {
     socket.on("subscribe:execution", (executionId: string) => {
-      void subscribeToExecution(socket as unknown as ExecutionSubscriptionSocket, executionId).catch(
-        () => {}
-      );
+      void subscribeToExecution(
+        socket as unknown as ExecutionSubscriptionSocket,
+        executionId
+      ).catch(() => {});
     });
 
     socket.on("unsubscribe:execution", (executionId: string) => {

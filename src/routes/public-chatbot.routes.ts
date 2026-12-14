@@ -8,6 +8,11 @@ import { Chatbot } from "../models/Chatbot";
 import { PublicChatbotUnauthorizedError } from "../errors";
 import { API_PREFIX } from "../api-prefix";
 import {
+  chatbotConfigRateLimiter,
+  chatbotMessagesRateLimiter,
+  chatbotUploadRateLimiter,
+} from "../middleware/rateLimit";
+import {
   normalizeAvatarUrl,
   normalizeChatbotPosition,
   normalizePrimaryColor,
@@ -83,7 +88,7 @@ export async function getPublicChatbotConfig(req: Request, res: Response): Promi
   }
 }
 
-router.get("/:chatbotId/config", getPublicChatbotConfig);
+router.get("/:chatbotId/config", chatbotConfigRateLimiter, getPublicChatbotConfig);
 
 export async function uploadPublicChatbotFile(req: Request, res: Response): Promise<void> {
   try {
@@ -122,7 +127,12 @@ export async function uploadPublicChatbotFile(req: Request, res: Response): Prom
   }
 }
 
-router.post("/:chatbotId/upload", upload.single("file"), uploadPublicChatbotFile);
+router.post(
+  "/:chatbotId/upload",
+  chatbotUploadRateLimiter,
+  upload.single("file"),
+  uploadPublicChatbotFile
+);
 
 export async function sendPublicChatbotMessage(req: Request, res: Response): Promise<void> {
   try {
@@ -171,6 +181,6 @@ export async function sendPublicChatbotMessage(req: Request, res: Response): Pro
   }
 }
 
-router.post("/:chatbotId/messages", sendPublicChatbotMessage);
+router.post("/:chatbotId/messages", chatbotMessagesRateLimiter, sendPublicChatbotMessage);
 
 export default router;

@@ -2,8 +2,15 @@ import { Request, Response } from "express";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import { User } from "../models/User";
-import { signAccessToken, signRefreshToken, verifyRefreshToken } from "../utils/jwt";
+import { signAccessToken } from "../utils/jwt";
 import { sendPasswordResetEmail } from "../utils/email";
+import {
+  REFRESH_COOKIE_MAX_AGE_MS,
+  createSession,
+  revokeAllUserSessions,
+  revokeSessionByToken,
+  rotateRefreshToken,
+} from "../services/session.service";
 
 const isProd = process.env.NODE_ENV === "production";
 const COOKIE_OPTIONS = {
@@ -12,20 +19,28 @@ const COOKIE_OPTIONS = {
   sameSite: (isProd ? "none" : "lax") as "none" | "lax",
 };
 
+const ACCESS_COOKIE_MAX_AGE_MS = 15 * 60 * 1000;
+const INVALID_REFRESH_MESSAGE = "Invalid or expired refresh token";
+
 function setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
   res.cookie("accessToken", accessToken, {
     ...COOKIE_OPTIONS,
-    maxAge: 15 * 60 * 1000,
+    maxAge: ACCESS_COOKIE_MAX_AGE_MS,
   });
   res.cookie("refreshToken", refreshToken, {
     ...COOKIE_OPTIONS,
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: REFRESH_COOKIE_MAX_AGE_MS,
   });
 }
 
 function clearAuthCookies(res: Response): void {
   res.clearCookie("accessToken", COOKIE_OPTIONS);
   res.clearCookie("refreshToken", COOKIE_OPTIONS);
+}
+
+function respondLoggedOut(res: Response): void {
+  clearAuthCookies(res);
+  res.json({ message: "Logged out successfully" });
 }
 
 export async function register(req: Request, res: Response): Promise<void> {
@@ -40,8 +55,8 @@ export async function register(req: Request, res: Response): Promise<void> {
 
     const user = await User.create({ firstName, lastName, email, password });
 
-    const accessToken = signAccessToken(user._id);
-    const refreshToken = signRefreshToken(user._id);
+    const refreshToken = await createSession(user._id.toString());
+    const accessToken = signAccessToken(user._id, user.tokenVersion ?? 0);
 
     setAuthCookies(res, accessToken, refreshToken);
 
@@ -77,8 +92,8 @@ export async function login(req: Request, res: Response): Promise<void> {
       return;
     }
 
-    const accessToken = signAccessToken(user._id);
-    const refreshToken = signRefreshToken(user._id);
+    const refreshToken = await createSession(user._id.toString());
+    const accessToken = signAccessToken(user._id, user.tokenVersion ?? 0);
 
     setAuthCookies(res, accessToken, refreshToken);
 
@@ -97,9 +112,19 @@ export async function login(req: Request, res: Response): Promise<void> {
   }
 }
 
-export async function logout(_req: Request, res: Response): Promise<void> {
-  clearAuthCookies(res);
-  res.json({ message: "Logged out successfully" });
+export async function logout(req: Request, res: Response): Promise<void> {
+  const token: unknown = req.cookies?.refreshToken;
+  if (typeof token !== "string") {
+    respondLoggedOut(res);
+    return;
+  }
+  try {
+    await revokeSessionByToken(token);
+  } catch {
+    respondLoggedOut(res);
+    return;
+  }
+  respondLoggedOut(res);
 }
 
 export async function me(req: Request, res: Response): Promise<void> {
@@ -116,28 +141,35 @@ export async function me(req: Request, res: Response): Promise<void> {
 }
 
 export async function refresh(req: Request, res: Response): Promise<void> {
+  const rawToken: unknown = req.cookies?.refreshToken;
+  if (rawToken === undefined || rawToken === null) {
+    res.status(401).json({ message: "Refresh token not provided" });
+    return;
+  }
+
   try {
-    const token = req.cookies?.refreshToken;
-    if (!token) {
-      res.status(401).json({ message: "Refresh token not provided" });
+    const rotated = await rotateRefreshToken(rawToken);
+    if (!rotated) {
+      clearAuthCookies(res);
+      res.status(401).json({ message: INVALID_REFRESH_MESSAGE });
       return;
     }
 
-    const payload = verifyRefreshToken(token);
-    const user = await User.findById(payload.userId);
+    const user = await User.findById(rotated.userId);
     if (!user) {
-      res.status(401).json({ message: "User not found" });
+      await revokeSessionByToken(rotated.refreshToken);
+      clearAuthCookies(res);
+      res.status(401).json({ message: INVALID_REFRESH_MESSAGE });
       return;
     }
 
-    const accessToken = signAccessToken(user._id);
-    const refreshToken = signRefreshToken(user._id);
-
-    setAuthCookies(res, accessToken, refreshToken);
+    const accessToken = signAccessToken(user._id, user.tokenVersion ?? 0);
+    setAuthCookies(res, accessToken, rotated.refreshToken);
 
     res.json({ message: "Session refreshed" });
   } catch {
-    res.status(401).json({ message: "Invalid or expired refresh token" });
+    clearAuthCookies(res);
+    res.status(401).json({ message: INVALID_REFRESH_MESSAGE });
   }
 }
 
@@ -192,11 +224,14 @@ export async function resetPassword(req: Request, res: Response): Promise<void> 
       return;
     }
 
+    await revokeAllUserSessions(user._id.toString());
     user.password = newPassword;
     user.passwordResetToken = null;
     user.passwordResetExpires = null;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
+    clearAuthCookies(res);
     res.json({ message: "Password has been reset successfully" });
   } catch {
     res.status(500).json({ message: "Failed to reset password" });
@@ -229,9 +264,12 @@ export async function changePassword(req: Request, res: Response): Promise<void>
       return;
     }
 
+    await revokeAllUserSessions(user._id.toString());
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     user.password = newPassword;
     await user.save();
 
+    clearAuthCookies(res);
     res.json({ message: "Password changed successfully" });
   } catch {
     res.status(500).json({ message: "Failed to change password" });

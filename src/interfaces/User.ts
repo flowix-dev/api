@@ -7,6 +7,7 @@ export interface IUser {
   email: string;
   password: string;
   role: UserRole;
+  tokenVersion: number;
   puterToken?: string | null;
   passwordResetToken?: string | null;
   passwordResetExpires?: Date | null;
