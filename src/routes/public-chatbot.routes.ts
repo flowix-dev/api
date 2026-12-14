@@ -52,11 +52,11 @@ router.get("/:chatbotId/embed.js", async (req, res) => {
 
 export async function getPublicChatbotConfig(req: Request, res: Response): Promise<void> {
   try {
-    const origin = req.headers.origin ?? undefined;
     const chatbot = await chatbotChatService.validatePublicChatbot(
       req.params.chatbotId,
       req.query.token,
-      origin
+      req.headers.origin,
+      req.headers.referer
     );
 
     res.json({
@@ -81,11 +81,11 @@ router.get("/:chatbotId/config", getPublicChatbotConfig);
 
 export async function uploadPublicChatbotFile(req: Request, res: Response): Promise<void> {
   try {
-    const origin = req.headers.origin ?? undefined;
     const chatbot = await chatbotChatService.validatePublicChatbot(
       req.params.chatbotId,
       req.body?.token,
-      origin
+      req.headers.origin,
+      req.headers.referer
     );
 
     if (!req.file) {
@@ -120,11 +120,11 @@ router.post("/:chatbotId/upload", upload.single("file"), uploadPublicChatbotFile
 
 export async function sendPublicChatbotMessage(req: Request, res: Response): Promise<void> {
   try {
-    const origin = req.headers.origin ?? undefined;
     const chatbot = await chatbotChatService.validatePublicChatbot(
       req.params.chatbotId,
       req.body?.token,
-      origin
+      req.headers.origin,
+      req.headers.referer
     );
 
     const content = req.body?.content;
