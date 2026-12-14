@@ -36,13 +36,14 @@ const MONGODB_URI = process.env.MONGODB_URI || "mongodb://localhost:27017/flowix
 
 applyMongooseOptions();
 
+const API_PREFIX = process.env.NODE_ENV === "development" ? "/api" : "";
+
 app.use(cors({ origin: process.env.CORS_ORIGIN || "http://localhost:3000", credentials: true }));
+app.use(`${API_PREFIX}/webhooks/whatsapp`, express.raw({ type: "*/*" }));
 app.use(express.json());
 app.use(cookieParser());
 
 const api = express.Router();
-
-const API_PREFIX = process.env.NODE_ENV === "development" ? "/api" : "";
 
 app.use(API_PREFIX, api);
 
