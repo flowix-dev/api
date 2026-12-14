@@ -685,7 +685,7 @@ test("a failed exchange consumes the state and cannot be retried", async () => {
 
       const failed = await fetch(url, { redirect: "manual" });
       assert.equal(failed.status, 400);
-      assert.equal(await failed.text(), "Bad code");
+      assert.equal(await failed.text(), "Failed to connect account");
       assert.equal(context.states.docs.length, 0);
       assert.equal(context.credentialCalls.length, 0);
       assert.equal(context.fetchStub.calls.length, 1);

@@ -4,7 +4,8 @@ import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
 import { getWorkflowFileByKey } from "../utils/fileStorage";
 import { assertFileAccess } from "../services/file-access";
-import { NotFoundError } from "../errors";
+import { NotFoundError, WorkflowValidationError } from "../errors";
+import { logServerError } from "../utils/errorLog";
 
 export async function listWorkflows(req: Request, res: Response): Promise<void> {
   try {
@@ -16,8 +17,8 @@ export async function listWorkflows(req: Request, res: Response): Promise<void> 
 
     res.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to list workflows";
-    res.status(400).json({ message });
+    logServerError("listWorkflows", error);
+    res.status(400).json({ message: "Failed to list workflows" });
   }
 }
 
@@ -30,8 +31,8 @@ export async function getWorkflow(req: Request, res: Response): Promise<void> {
 
     res.json({ workflow });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to get workflow";
-    res.status(404).json({ message });
+    logServerError("getWorkflow", error);
+    res.status(404).json({ message: "Failed to get workflow" });
   }
 }
 
@@ -52,8 +53,8 @@ export async function createWorkflow(req: Request, res: Response): Promise<void>
 
     res.status(201).json({ workflow });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to create workflow";
-    res.status(400).json({ message });
+    logServerError("createWorkflow", error);
+    res.status(400).json({ message: "Failed to create workflow" });
   }
 }
 
@@ -75,8 +76,8 @@ export async function updateWorkflow(req: Request, res: Response): Promise<void>
 
     res.json({ workflow });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to update workflow";
-    res.status(400).json({ message });
+    logServerError("updateWorkflow", error);
+    res.status(400).json({ message: "Failed to update workflow" });
   }
 }
 
@@ -89,8 +90,8 @@ export async function deleteWorkflow(req: Request, res: Response): Promise<void>
 
     res.json({ message: "Workflow deleted" });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to delete workflow";
-    res.status(400).json({ message });
+    logServerError("deleteWorkflow", error);
+    res.status(400).json({ message: "Failed to delete workflow" });
   }
 }
 
@@ -120,9 +121,16 @@ export async function runWorkflow(req: Request, res: Response): Promise<void> {
       },
     });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to run workflow";
-    const status = error instanceof NotFoundError ? 404 : 400;
-    res.status(status).json({ message });
+    logServerError("runWorkflow", error);
+    if (error instanceof NotFoundError) {
+      res.status(404).json({ message: "Workflow not found" });
+      return;
+    }
+    if (error instanceof WorkflowValidationError) {
+      res.status(400).json({ message: error.message });
+      return;
+    }
+    res.status(400).json({ message: "Failed to run workflow" });
   }
 }
 
@@ -141,7 +149,8 @@ export async function downloadFile(req: Request, res: Response): Promise<void> {
     }
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.send(file.body);
-  } catch {
+  } catch (error: unknown) {
+    logServerError("downloadFile", error);
     res.status(404).json({ message: "File not found" });
   }
 }
@@ -153,8 +162,8 @@ export async function cancelExecution(req: Request, res: Response): Promise<void
     await workflowService.cancelExecution(executionId, userId);
     res.json({ message: "Execution cancelled" });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to cancel execution";
-    res.status(400).json({ message });
+    logServerError("cancelExecution", error);
+    res.status(400).json({ message: "Failed to cancel execution" });
   }
 }
 
@@ -166,8 +175,12 @@ export async function getExecution(req: Request, res: Response): Promise<void> {
 
     res.json({ execution });
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to get execution";
-    res.status(404).json({ message });
+    logServerError("getExecution", error);
+    if (error instanceof NotFoundError) {
+      res.status(404).json({ message: error.message });
+      return;
+    }
+    res.status(404).json({ message: "Failed to get execution" });
   }
 }
 
@@ -182,8 +195,8 @@ export async function getWorkflowExecutions(req: Request, res: Response): Promis
 
     res.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to get executions";
-    res.status(400).json({ message });
+    logServerError("getWorkflowExecutions", error);
+    res.status(400).json({ message: "Failed to get executions" });
   }
 }
 
@@ -197,7 +210,7 @@ export async function getUserExecutions(req: Request, res: Response): Promise<vo
 
     res.json(result);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to get executions";
-    res.status(400).json({ message });
+    logServerError("getUserExecutions", error);
+    res.status(400).json({ message: "Failed to get executions" });
   }
 }

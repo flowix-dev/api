@@ -9,6 +9,7 @@ import {
 } from "../services/credential.service";
 import { CredentialProvider } from "../interfaces/Credential";
 import { OAuthState } from "../models/OAuthState";
+import { logServerError } from "../utils/errorLog";
 
 const OAUTH_STATE_PATTERN = /^[0-9a-f]{64}$/;
 const INVALID_STATE_MESSAGE = "Invalid or expired state";
@@ -37,9 +38,8 @@ export async function getAuthUrl(req: Request, res: Response): Promise<void> {
     const url = await buildAuthUrl(provider, req.user!.userId);
     res.json({ url });
   } catch (error: unknown) {
-    res.status(400).json({
-      message: error instanceof Error ? error.message : "Failed to build auth URL",
-    });
+    logServerError("getAuthUrl", error);
+    res.status(400).json({ message: "Failed to build auth URL" });
   }
 }
 
@@ -65,7 +65,8 @@ export async function oauthCallback(req: Request, res: Response): Promise<void> 
         stateHash: hashOAuthState(state),
         provider,
       });
-    } catch {
+    } catch (error: unknown) {
+      logServerError("oauthCallback", error);
       res.status(400).send(OAUTH_CONNECT_ERROR_MESSAGE);
       return;
     }
@@ -85,8 +86,8 @@ export async function oauthCallback(req: Request, res: Response): Promise<void> 
     );
     res.redirect(`${process.env.CORS_ORIGIN || "http://localhost:3000"}/profile`);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : OAUTH_CONNECT_ERROR_MESSAGE;
-    res.status(400).send(message);
+    logServerError("oauthCallback", error);
+    res.status(400).send(OAUTH_CONNECT_ERROR_MESSAGE);
   }
 }
 
@@ -100,9 +101,8 @@ export async function getStatus(req: Request, res: Response): Promise<void> {
     const status = await getCredentialStatus(req.user!.userId, provider);
     res.json({ provider, ...status });
   } catch (error: unknown) {
-    res.status(400).json({
-      message: error instanceof Error ? error.message : "Failed to get status",
-    });
+    logServerError("getStatus", error);
+    res.status(400).json({ message: "Failed to get status" });
   }
 }
 
@@ -116,8 +116,7 @@ export async function removeCredential(req: Request, res: Response): Promise<voi
     await deleteCredential(req.user!.userId, provider);
     res.json({ message: "Credential removed" });
   } catch (error: unknown) {
-    res.status(400).json({
-      message: error instanceof Error ? error.message : "Failed to remove credential",
-    });
+    logServerError("removeCredential", error);
+    res.status(400).json({ message: "Failed to remove credential" });
   }
 }

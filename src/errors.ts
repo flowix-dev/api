@@ -18,3 +18,10 @@ export class PublicChatbotUnauthorizedError extends Error {
     this.name = "PublicChatbotUnauthorizedError";
   }
 }
+
+export class WorkflowValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkflowValidationError";
+  }
+}

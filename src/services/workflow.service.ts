@@ -8,7 +8,7 @@ import { UploadedFile } from "../workflow/execution/ExecutionContext";
 import { validateWorkflowGraph } from "../workflow/workflow.validation";
 import { IWorkflowNode } from "../interfaces/WorkflowNode";
 import { IWorkflowEdge } from "../interfaces/WorkflowEdge";
-import { NotFoundError } from "../errors";
+import { NotFoundError, WorkflowValidationError } from "../errors";
 import mongoose from "mongoose";
 import { assertExecutionAccess, isValidObjectId } from "./execution-access";
 
@@ -35,7 +35,9 @@ export class WorkflowService {
 
     const errors = validateWorkflowGraph(workflow.nodes, workflow.edges);
     if (errors.length > 0) {
-      throw new Error(`Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`);
+      throw new WorkflowValidationError(
+        `Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`
+      );
     }
 
     const user = await User.findById(userId).select("puterToken").lean();
@@ -64,7 +66,9 @@ export class WorkflowService {
 
     const errors = validateWorkflowGraph(workflow.nodes, workflow.edges);
     if (errors.length > 0) {
-      throw new Error(`Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`);
+      throw new WorkflowValidationError(
+        `Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`
+      );
     }
 
     const user = await User.findById(workflow.authorId).select("puterToken").lean();
@@ -199,7 +203,9 @@ export class WorkflowService {
 
     const errors = validateWorkflowGraph(workflow.nodes, workflow.edges);
     if (errors.length > 0) {
-      throw new Error(`Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`);
+      throw new WorkflowValidationError(
+        `Workflow validation failed: ${errors.map((e) => e.message).join(", ")}`
+      );
     }
 
     return this.runner.runWorkflowAndWait(workflowId, userId, {
