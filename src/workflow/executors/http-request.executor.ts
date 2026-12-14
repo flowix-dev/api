@@ -1,93 +1,43 @@
 import { INodeExecutor, ExecutorResult } from "./registry";
 import { IWorkflowNode } from "../../interfaces/WorkflowNode";
-import { URL } from "url";
+import { HttpRequestDeps, SafeRequest, safeFetch } from "../http/safe-request";
 
 type AuthType = "none" | "bearer" | "basic" | "api_key";
 
-const BLOCKED_HOSTNAMES = new Set([
-  "localhost",
-  "127.0.0.1",
-  "::1",
-  "0.0.0.0",
-  "169.254.169.254",
-  "metadata.google.internal",
-  "metadata.amazonaws.com",
-]);
+const AUTHORIZATION_HEADER = "Authorization";
 
-function isReservedIPv4(ip: string): boolean {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return false;
-  const first = parseInt(parts[0], 10);
-  const second = parseInt(parts[1], 10);
-  return (
-    first === 0 ||
-    first === 10 ||
-    (first === 100 && second >= 64 && second <= 127) ||
-    first === 127 ||
-    (first === 169 && second === 254) ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168) ||
-    first >= 224
-  );
-}
-
-function validateUrl(targetUrl: string): void {
-  let parsed: URL;
+const parseBody = (body: string): unknown => {
   try {
-    parsed = new URL(targetUrl);
+    return JSON.parse(body);
   } catch {
-    throw new Error("Invalid URL");
+    return body;
   }
-
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("Only HTTP and HTTPS protocols are allowed");
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-
-  if (BLOCKED_HOSTNAMES.has(hostname)) {
-    throw new Error("Requests to this host are not allowed");
-  }
-
-  if (/^(\d{1,3}\.){3}\d{1,3}$/.test(hostname) && isReservedIPv4(hostname)) {
-    throw new Error("Requests to private/reserved IP addresses are not allowed");
-  }
-
-  try {
-    const numericParts = hostname.split(".").map(Number);
-    if (numericParts.length === 4 && numericParts.every((p) => p >= 0 && p <= 255)) {
-      if (isReservedIPv4(hostname)) {
-        throw new Error("Requests to private/reserved IP addresses are not allowed");
-      }
-    }
-  } catch (e) {
-    if (e instanceof Error && e.message.includes("not allowed")) throw e;
-  }
-}
+};
 
 export class HttpRequestExecutor implements INodeExecutor {
+  constructor(private readonly deps: HttpRequestDeps = {}) {}
+
   async execute(_node: IWorkflowNode, inputs: Record<string, unknown>): Promise<ExecutorResult> {
     const url = (inputs.url as string) || "";
     if (!url) throw new Error("URL is required");
-
-    validateUrl(url);
 
     const method = (inputs.method as string) || "GET";
     const headers = { ...((inputs.headers as Record<string, string>) || {}) };
     const body = inputs.body as string | undefined;
     const authType = (inputs.authType as AuthType) || "none";
+    const sensitiveHeaders = [AUTHORIZATION_HEADER];
 
     switch (authType) {
       case "bearer": {
         const token = String(inputs.authToken ?? "").trim();
-        if (token) headers["Authorization"] = `Bearer ${token}`;
+        if (token) headers[AUTHORIZATION_HEADER] = `Bearer ${token}`;
         break;
       }
       case "basic": {
         const username = String(inputs.authUsername ?? "").trim();
         const password = String(inputs.authPassword ?? "").trim();
         if (username || password) {
-          headers["Authorization"] = `Basic ${btoa(`${username}:${password}`)}`;
+          headers[AUTHORIZATION_HEADER] = `Basic ${btoa(`${username}:${password}`)}`;
         }
         break;
       }
@@ -99,57 +49,48 @@ export class HttpRequestExecutor implements INodeExecutor {
           if (keyLocation === "query") {
             const separator = url.includes("?") ? "&" : "?";
             const fullUrl = `${url}${separator}${encodeURIComponent(keyName)}=${encodeURIComponent(apiKey)}`;
-            return this.doRequest(method, fullUrl, headers, body);
+            return this.doRequest(method, fullUrl, headers, body, sensitiveHeaders);
           }
           headers[keyName] = apiKey;
+          sensitiveHeaders.push(keyName);
         }
         break;
       }
     }
 
-    return this.doRequest(method, url, headers, body);
+    return this.doRequest(method, url, headers, body, sensitiveHeaders);
   }
 
   private async doRequest(
     method: string,
     url: string,
     headers: Record<string, string>,
-    body?: string
+    body: string | undefined,
+    sensitiveHeaders: string[]
   ): Promise<ExecutorResult> {
-    const contentType = headers["Content-Type"] || headers["content-type"];
+    const upperMethod = method.toUpperCase();
+    const contentType = headers["Content-Type"] ?? headers["content-type"];
 
-    const init: RequestInit = {
-      method: method.toUpperCase(),
+    if (body && upperMethod !== "GET" && !contentType) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    const request: SafeRequest = {
+      url,
+      method: upperMethod,
       headers,
+      body: body && upperMethod !== "GET" ? body : undefined,
+      sensitiveHeaders,
     };
 
-    if (body && method.toUpperCase() !== "GET") {
-      if (contentType?.includes("json")) {
-        init.body = body;
-      } else {
-        init.body = body;
-        if (!contentType) {
-          headers["Content-Type"] = "application/json";
-        }
-      }
-    }
-
-    const response = await fetch(url, init);
-
-    const data = await response.text();
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(data);
-    } catch {
-      parsed = data;
-    }
+    const response = await safeFetch(request, this.deps);
 
     return {
       outputs: {
         status: response.status,
         statusText: response.statusText,
-        headers: Object.fromEntries(response.headers.entries()),
-        data: parsed,
+        headers: response.headers,
+        data: parseBody(response.body),
       },
     };
   }
