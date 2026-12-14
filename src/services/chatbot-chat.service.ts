@@ -19,6 +19,7 @@ import { buildConverseTool, buildToolName } from "../chat/tools";
 import { resolveLocalizedText } from "../utils/localizedText";
 import { PublicChatbotUnauthorizedError } from "../errors";
 import { readPublicChatbotId, readPublicToken, tokenMatches } from "./public-chatbot-token";
+import { evaluateDomainAllowlist } from "./chatbot-domains";
 
 const MAX_TOOL_ITERATIONS = 6;
 
@@ -36,7 +37,8 @@ export class ChatbotChatService {
   async validatePublicChatbot(
     chatbotId: unknown,
     rawToken: unknown,
-    origin: string | undefined
+    origin: unknown,
+    referer?: unknown
   ): Promise<IChatbot> {
     const id = readPublicChatbotId(chatbotId);
     const token = readPublicToken(rawToken);
@@ -46,19 +48,11 @@ export class ChatbotChatService {
       throw new PublicChatbotUnauthorizedError();
     }
 
-    if (chatbot.allowedDomains.length > 0 && origin) {
-      const allowed = chatbot.allowedDomains.some((domain) => {
-        const trimmed = domain.trim();
-        return (
-          origin === trimmed ||
-          origin === `https://${trimmed}` ||
-          origin === `http://${trimmed}` ||
-          origin.startsWith(`${trimmed}/`)
-        );
-      });
-      if (!allowed) {
-        throw new Error("Dominio no permitido");
-      }
+    if (
+      chatbot.allowedDomains.length > 0 &&
+      !evaluateDomainAllowlist(origin, referer, chatbot.allowedDomains)
+    ) {
+      throw new Error("Dominio no permitido");
     }
 
     return chatbot;

@@ -138,21 +138,39 @@ router.post("/:workflowId", verifyWebhookSignature, async (req, res) => {
   }
 });
 
-router.post("/:executionId/:nodeId/wait", async (req, res) => {
-  try {
-    const { executionId, nodeId } = req.params;
-    const resolved = resolveWebhookWait(executionId, Number(nodeId), req.body);
+function readWaitToken(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return null;
+  }
+  return value;
+}
 
-    if (!resolved) {
+export async function handleWebhookWait(req: Request, res: Response): Promise<void> {
+  const token = readWaitToken(req.query.token);
+  if (!token) {
+    res.status(401).json({ message: "Missing webhook wait token" });
+    return;
+  }
+
+  try {
+    const outcome = resolveWebhookWait(req.params.workflowId, req.params.nodeId, token, req.body);
+
+    if (outcome === "invalid-token") {
+      res.status(401).json({ message: "Invalid webhook wait token" });
+      return;
+    }
+
+    if (outcome === "not-waiting") {
       res.status(404).json({ message: "No pending webhook wait found" });
       return;
     }
 
     res.status(200).json({ message: "Event received" });
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Failed to resolve webhook";
-    res.status(400).json({ message });
+  } catch {
+    res.status(500).json({ message: "Failed to resolve webhook" });
   }
-});
+}
+
+router.post("/:workflowId/:nodeId/wait", handleWebhookWait);
 
 export default router;

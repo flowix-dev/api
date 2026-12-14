@@ -189,6 +189,7 @@ export class WorkflowRunner {
     const context = new ExecutionContext();
     context.workflowId = execution.workflowId.toString();
     context.userId = execution.triggeredBy.toString();
+    context.executionId = executionId;
     context.uploadedFile = opts.uploadedFile ?? null;
     context.puterToken = opts.puterToken ?? null;
     context.triggerData = opts.triggerData ?? null;
@@ -283,7 +284,6 @@ export class WorkflowRunner {
       };
 
       const whileIterations = new Map<number, number>();
-      const maxWhileIterations = 100;
 
       const getLoopBody = (whileId: number): Set<number> => {
         const whileNode = graph.getNode(whileId);

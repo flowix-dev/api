@@ -19,6 +19,7 @@ export class ExecutionContext {
 
   workflowId = "";
   userId = "";
+  executionId = "";
   uploadedFile: UploadedFile | null = null;
   puterToken: string | null = null;
   triggerData: unknown = null;
