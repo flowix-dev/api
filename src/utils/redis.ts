@@ -31,6 +31,10 @@ export function getRedis(): Redis {
   return client;
 }
 
+export function getRedisIfReady(): Redis | null {
+  return client && client.status === "ready" ? client : null;
+}
+
 export async function connectRedis(): Promise<void> {
   const redis = getRedis();
   if (redis.status !== "connecting" && redis.status !== "connect" && redis.status !== "ready") {
