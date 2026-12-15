@@ -12,11 +12,11 @@ jobs:
     steps:
       - name: Update repository
         run: |
-          cd ~/apps/flowix-api
+          cd ~/apps/flowix
           git fetch origin main
           git reset --hard origin/main
 
       - name: Deploy
         run: |
-          cd ~/apps/flowix-api
+          cd ~/apps/flowix
           docker compose -f docker-compose.prod.yml up -d --build
