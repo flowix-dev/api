@@ -63,7 +63,7 @@ test("production validator accepts four strong distinct secrets", async () => {
       NODE_ENV: "production",
       WEBHOOK_SECRET: "w".repeat(32),
       WHATSAPP_VERIFY_TOKEN: "t".repeat(32),
-      S3_ACCESS_KEY: "a".repeat(32),
+      S3_ACCESS_KEY: "A".repeat(20),
       S3_SECRET_KEY: "s".repeat(32),
     })
   );
@@ -75,7 +75,7 @@ test("production validator rejects missing, short and placeholder secrets withou
     NODE_ENV: "production",
     WEBHOOK_SECRET: VALID_SECRET,
     WHATSAPP_VERIFY_TOKEN: VALID_SECRET,
-    S3_ACCESS_KEY: VALID_SECRET,
+    S3_ACCESS_KEY: "A".repeat(20),
     S3_SECRET_KEY: VALID_SECRET,
   };
   const invalidCases: Array<{
@@ -97,15 +97,21 @@ test("production validator rejects missing, short and placeholder secrets withou
     },
     {
       label: "blank values",
-      overrides: { WEBHOOK_SECRET: "   ", WHATSAPP_VERIFY_TOKEN: "  " },
-      expectedNames: ["WEBHOOK_SECRET", "WHATSAPP_VERIFY_TOKEN"],
+      overrides: { WEBHOOK_SECRET: "   ", WHATSAPP_VERIFY_TOKEN: "  ", S3_ACCESS_KEY: "  " },
+      expectedNames: ["WEBHOOK_SECRET", "WHATSAPP_VERIFY_TOKEN", "S3_ACCESS_KEY"],
       secretValue: "   ",
     },
     {
-      label: "short value",
-      overrides: { S3_ACCESS_KEY: "short-s3-access-value", S3_SECRET_KEY: "x".repeat(31) },
-      expectedNames: ["S3_ACCESS_KEY", "S3_SECRET_KEY"],
-      secretValue: "short-s3-access-value",
+      label: "short secret",
+      overrides: { S3_SECRET_KEY: "x".repeat(31) },
+      expectedNames: ["S3_SECRET_KEY"],
+      secretValue: "x".repeat(31),
+    },
+    {
+      label: "missing access key",
+      overrides: { S3_ACCESS_KEY: undefined },
+      expectedNames: ["S3_ACCESS_KEY"],
+      secretValue: "",
     },
     {
       label: "placeholder values",
