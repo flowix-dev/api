@@ -861,7 +861,7 @@ test("AssistantService.uploadFile stores distinct owner-prefixed keys with the s
   }
 });
 
-test("FileParserExecutor uses the in-memory buffer for new keys and S3 for legacy keys", async () => {
+test("FileParserExecutor resolves root and /api file urls for in-memory buffers and S3 keys", async () => {
   await load();
   const { context, parserExecutor, keys } = cached!;
   const s3 = installS3({
@@ -886,26 +886,30 @@ test("FileParserExecutor uses the in-memory buffer for new keys and S3 for legac
 
     const newKey = keys.buildWorkflowFileKey(USER_A, WORKFLOW_ID, 7, `${randomUUID()}-mem.txt`);
     const executor = new parserExecutor.FileParserExecutor();
-    const memoryResult = await executor.execute(
-      node,
-      { url: `http://localhost:8000/api/workflows/files/${newKey}` },
-      ctx
-    );
-    assert.equal(memoryResult.outputs.text, "hello from memory");
-    assert.equal(memoryResult.outputs.format, "text");
-    assert.equal(getObjectCalls(s3).length, 0);
+    for (const fileUrl of [
+      `https://api.flowix.lat/workflows/files/${newKey}`,
+      `http://localhost:8000/api/workflows/files/${newKey}`,
+    ]) {
+      const memoryResult = await executor.execute(node, { url: fileUrl }, ctx);
+      assert.equal(memoryResult.outputs.text, "hello from memory", fileUrl);
+      assert.equal(memoryResult.outputs.format, "text", fileUrl);
+      assert.equal(getObjectCalls(s3).length, 0, fileUrl);
+    }
 
     const legacyKey = `workflow-files/${WORKFLOW_ID}/7`;
-    const legacyResult = await executor.execute(
-      node,
-      { url: `http://localhost:8000/api/workflows/files/${legacyKey}` },
-      ctx
-    );
-    assert.equal(legacyResult.outputs.text, "from s3 legacy");
-    assert.equal(legacyResult.outputs.format, "text");
-    const gets = getObjectCalls(s3);
-    assert.equal(gets.length, 1);
-    assert.equal(gets[0].input.Key, legacyKey);
+    let expectedGets = 0;
+    for (const fileUrl of [
+      `https://api.flowix.lat/workflows/files/${legacyKey}`,
+      `http://localhost:8000/api/workflows/files/${legacyKey}`,
+    ]) {
+      const legacyResult = await executor.execute(node, { url: fileUrl }, ctx);
+      assert.equal(legacyResult.outputs.text, "from s3 legacy", fileUrl);
+      assert.equal(legacyResult.outputs.format, "text", fileUrl);
+      expectedGets += 1;
+      const gets = getObjectCalls(s3);
+      assert.equal(gets.length, expectedGets, fileUrl);
+      assert.equal(gets[gets.length - 1].input.Key, legacyKey, fileUrl);
+    }
   } finally {
     s3.restore();
   }
