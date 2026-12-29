@@ -465,6 +465,41 @@ function assertHttpOnlyCookie(response: globalThis.Response, name: string): void
   assert.match(header, /HttpOnly/i);
 }
 
+function withCookieDomain(value: string | undefined, run: () => Promise<void>): Promise<void> {
+  const original = process.env.COOKIE_DOMAIN;
+  if (value === undefined) {
+    delete process.env.COOKIE_DOMAIN;
+  } else {
+    process.env.COOKIE_DOMAIN = value;
+  }
+  return run().finally(() => {
+    if (original === undefined) {
+      delete process.env.COOKIE_DOMAIN;
+    } else {
+      process.env.COOKIE_DOMAIN = original;
+    }
+  });
+}
+
+function assertCookieDomain(response: globalThis.Response, name: string, domain: string): void {
+  const header = cookieHeader(response, name);
+  assert.ok(header, `${name} cookie header missing`);
+  assert.ok(header.includes(`Domain=${domain}`), `${name} cookie missing Domain=${domain}`);
+}
+
+function assertNoCookieDomain(response: globalThis.Response, name: string): void {
+  const header = cookieHeader(response, name);
+  assert.ok(header, `${name} cookie header missing`);
+  assert.doesNotMatch(header, /Domain=/i, `${name} cookie must not set Domain`);
+}
+
+function assertBaseCookieFlags(response: globalThis.Response, name: string): void {
+  const header = cookieHeader(response, name);
+  assert.ok(header, `${name} cookie header missing`);
+  assert.match(header, /HttpOnly/i);
+  assert.match(header, /SameSite=Lax/i);
+}
+
 function assertTokenPayload(
   modules: SessionModules,
   token: string,
@@ -1285,4 +1320,101 @@ test("authenticate rejects missing tokens without DB, pre-deploy payloads and fa
       message: "Invalid or expired token",
     });
   });
+});
+
+test("COOKIE_DOMAIN scopes auth cookies and clears across login, refresh, logout and password flows", async () => {
+  await withCookieDomain(".flowix.lat", async () => {
+    await withSessionEnv(async ({ baseUrl, fakeUsers }) => {
+      fakeUsers.addUser({ email: "user@example.com", password: "secret123" });
+      const loginResponse = await postLogin(baseUrl, "user@example.com", "secret123");
+      assert.equal(loginResponse.status, 200);
+      for (const name of ["accessToken", "refreshToken"]) {
+        assertCookieDomain(loginResponse, name, ".flowix.lat");
+        assertBaseCookieFlags(loginResponse, name);
+      }
+      const refreshToken = assertFreshRefreshCookie(loginResponse);
+
+      const refreshResponse = await postRefresh(baseUrl, refreshToken);
+      assert.equal(refreshResponse.status, 200);
+      for (const name of ["accessToken", "refreshToken"]) {
+        assertCookieDomain(refreshResponse, name, ".flowix.lat");
+        assertBaseCookieFlags(refreshResponse, name);
+      }
+      const rotated = assertFreshRefreshCookie(refreshResponse);
+
+      const logoutResponse = await postLogout(baseUrl, rotated);
+      assert.equal(logoutResponse.status, 200);
+      for (const name of ["accessToken", "refreshToken"]) {
+        assertCookieDomain(logoutResponse, name, ".flowix.lat");
+        assertCookieCleared(logoutResponse, name);
+      }
+
+      const loginAgain = await postLogin(baseUrl, "user@example.com", "secret123");
+      assert.equal(loginAgain.status, 200);
+      const accessToken = cookieValue(loginAgain, "accessToken");
+      assert.ok(accessToken !== undefined);
+      const changeResponse = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ currentPassword: "secret123", newPassword: "new-password" }),
+      });
+      assert.equal(changeResponse.status, 200);
+      for (const name of ["accessToken", "refreshToken"]) {
+        assertCookieDomain(changeResponse, name, ".flowix.lat");
+        assertCookieCleared(changeResponse, name);
+      }
+
+      const resetToken = randomToken();
+      fakeUsers.addUser({
+        email: "reset@example.com",
+        password: "old-password",
+        passwordResetToken: sha256(resetToken),
+        passwordResetExpires: new Date(Date.now() + 3_600_000),
+      });
+      const resetResponse = await fetch(`${baseUrl}/api/auth/reset-password`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: resetToken, newPassword: "new-password" }),
+      });
+      assert.equal(resetResponse.status, 200);
+      for (const name of ["accessToken", "refreshToken"]) {
+        assertCookieDomain(resetResponse, name, ".flowix.lat");
+        assertCookieCleared(resetResponse, name);
+      }
+    });
+  });
+});
+
+test("unset or blank COOKIE_DOMAIN emits no Domain and keeps cookie flags", async () => {
+  for (const value of [undefined, "", "   "]) {
+    await withCookieDomain(value, async () => {
+      await withSessionEnv(async ({ baseUrl, fakeUsers }) => {
+        fakeUsers.addUser({ email: "user@example.com", password: "secret123" });
+        const loginResponse = await postLogin(baseUrl, "user@example.com", "secret123");
+        assert.equal(loginResponse.status, 200);
+        for (const name of ["accessToken", "refreshToken"]) {
+          assertNoCookieDomain(loginResponse, name);
+          assertBaseCookieFlags(loginResponse, name);
+        }
+        const refreshToken = assertFreshRefreshCookie(loginResponse);
+
+        const refreshResponse = await postRefresh(baseUrl, refreshToken);
+        assert.equal(refreshResponse.status, 200);
+        for (const name of ["accessToken", "refreshToken"]) {
+          assertNoCookieDomain(refreshResponse, name);
+          assertBaseCookieFlags(refreshResponse, name);
+        }
+
+        const logoutResponse = await postLogout(baseUrl, assertFreshRefreshCookie(refreshResponse));
+        assert.equal(logoutResponse.status, 200);
+        for (const name of ["accessToken", "refreshToken"]) {
+          assertNoCookieDomain(logoutResponse, name);
+          assertCookieCleared(logoutResponse, name);
+        }
+      });
+    });
+  }
 });

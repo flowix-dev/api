@@ -42,6 +42,8 @@ test(".env.example has empty secret values and keeps non-secret dev defaults", a
   assert.doesNotMatch(source, /^S3_(ACCESS|SECRET)_KEY=test$/m);
   assert.equal(entries.get("NODE_ENV"), "development");
   assert.equal(entries.get("PORT"), "8000");
+  assert.equal(entries.get("API_BASE_URL"), "http://localhost:8000");
+  assert.equal(entries.get("COOKIE_DOMAIN"), "");
   assert.equal(entries.get("S3_ENDPOINT"), "http://localhost:4566");
   assert.equal(entries.get("S3_REGION"), "us-east-1");
   assert.match(source, /openssl rand -hex 32/);
