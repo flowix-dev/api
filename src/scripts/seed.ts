@@ -3306,8 +3306,8 @@ const seedNodeDefinitions = [
         key: "data",
         type: NodeDataType.ANY,
         description: {
-          en: "Webhook payload (POST /api/webhooks/:id)",
-          es: "Payload del webhook (POST /api/webhooks/:id)",
+          en: "Webhook payload (POST /webhooks/:workflowId)",
+          es: "Payload del webhook (POST /webhooks/:workflowId)",
         },
       },
     ],
