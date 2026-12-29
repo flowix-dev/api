@@ -1,8 +1,9 @@
-import { Request, Response } from "express";
+import { Request, Response, CookieOptions } from "express";
 import crypto from "crypto";
 import mongoose from "mongoose";
 import { User } from "../models/User";
 import { signAccessToken } from "../utils/jwt";
+import { getCookieDomainOptions } from "../utils/cookieDomain";
 import { sendPasswordResetEmail } from "../utils/email";
 import {
   REFRESH_COOKIE_MAX_AGE_MS,
@@ -13,29 +14,35 @@ import {
 } from "../services/session.service";
 
 const isProd = process.env.NODE_ENV === "production";
-const COOKIE_OPTIONS = {
-  httpOnly: true,
-  secure: isProd,
-  sameSite: (isProd ? "none" : "lax") as "none" | "lax",
-};
+
+function getCookieOptions(): CookieOptions {
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+    ...getCookieDomainOptions(),
+  };
+}
 
 const ACCESS_COOKIE_MAX_AGE_MS = 15 * 60 * 1000;
 const INVALID_REFRESH_MESSAGE = "Invalid or expired refresh token";
 
 function setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
+  const options = getCookieOptions();
   res.cookie("accessToken", accessToken, {
-    ...COOKIE_OPTIONS,
+    ...options,
     maxAge: ACCESS_COOKIE_MAX_AGE_MS,
   });
   res.cookie("refreshToken", refreshToken, {
-    ...COOKIE_OPTIONS,
+    ...options,
     maxAge: REFRESH_COOKIE_MAX_AGE_MS,
   });
 }
 
 function clearAuthCookies(res: Response): void {
-  res.clearCookie("accessToken", COOKIE_OPTIONS);
-  res.clearCookie("refreshToken", COOKIE_OPTIONS);
+  const options = getCookieOptions();
+  res.clearCookie("accessToken", options);
+  res.clearCookie("refreshToken", options);
 }
 
 function respondLoggedOut(res: Response): void {
