@@ -10,6 +10,7 @@ import { User } from "../models/User";
 import { Chatbot } from "../models/Chatbot";
 import { PublicChatbotUnauthorizedError } from "../errors";
 import { API_PREFIX } from "../api-prefix";
+import { getApiBaseUrl } from "../utils/apiBaseUrl";
 import {
   chatbotConfigRateLimiter,
   chatbotMessagesRateLimiter,
@@ -58,7 +59,7 @@ router.get("/:chatbotId/embed.js", async (req, res) => {
     }
 
     const script = buildEmbedScript({
-      apiUrl: `${process.env.FRONTEND_URL || "http://localhost:3000"}${API_PREFIX}`,
+      apiUrl: getApiBaseUrl() + API_PREFIX,
       chatbotId,
     });
     res.setHeader("Content-Type", "application/javascript");

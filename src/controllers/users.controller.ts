@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { User } from "../models/User";
 import { getPuterUsage as fetchPuterUsage } from "../chat/puter";
+import { getCookieDomainOptions } from "../utils/cookieDomain";
 import { logServerError } from "../utils/errorLog";
 
 export async function updateProfile(req: Request, res: Response): Promise<void> {
@@ -77,6 +78,7 @@ export async function deleteAccount(req: Request, res: Response): Promise<void> 
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
+      ...getCookieDomainOptions(),
     });
 
     res.json({ message: "Account deleted successfully" });

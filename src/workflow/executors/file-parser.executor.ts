@@ -4,7 +4,7 @@ import { ExecutionContext } from "../execution/ExecutionContext";
 import { getWorkflowFileByKey } from "../../utils/fileStorage";
 import { parseFileBuffer } from "../../utils/fileParser";
 
-const URL_MARKER = "/api/workflows/files/";
+const URL_MARKER = "/workflows/files/";
 
 function resolveFileKey(urlOrKey: string): string {
   const index = urlOrKey.indexOf(URL_MARKER);

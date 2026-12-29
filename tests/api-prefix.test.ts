@@ -69,32 +69,66 @@ const PROTECTED_PATHS = ["/auth/me", "/workflows", "/credentials/gmail", "/chatb
 const FRESH_PREFIX_SCRIPT =
   'import("./src/api-prefix.ts").then((module) => process.stdout.write(module.API_PREFIX));';
 
+const FRESH_EMBED_SCRIPT = `
+(async () => {
+  const express = (await import("express")).default;
+  const routeModule = await import("./src/routes/public-chatbot.routes.ts");
+  const routes = typeof routeModule.default === "function" ? routeModule.default : routeModule.default.default;
+  const { Chatbot } = await import("./src/models/Chatbot.ts");
+  const { Types } = await import("mongoose");
+  const chatbotId = "64c000000000000000000301";
+  Chatbot.findById = () => ({
+    select: () => ({ lean: async () => ({ _id: new Types.ObjectId(chatbotId) }) }),
+  });
+  const app = express();
+  app.use("/chatbots", routes);
+  const server = app.listen(0, "127.0.0.1", async () => {
+    const address = server.address();
+    const response = await fetch("http://127.0.0.1:" + address.port + "/chatbots/" + chatbotId + "/embed.js");
+    process.stdout.write(await response.text());
+    server.close();
+  });
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+`;
+
 interface ApiModules {
   prefix: typeof import("../src/api-prefix");
   router: typeof import("../src/api-router");
   workflowService: typeof import("../src/services/workflow.service").workflowService;
   Workflow: typeof import("../src/models/Workflow").Workflow;
   NodeDefinition: typeof import("../src/models/NodeDefinition").NodeDefinition;
+  Chatbot: typeof import("../src/models/Chatbot").Chatbot;
 }
 
 let cachedModules: ApiModules | null = null;
 
 async function load(): Promise<ApiModules> {
   if (!cachedModules) {
-    const [prefix, router, workflowServiceModule, workflowModel, nodeDefinitionModel] =
-      await Promise.all([
-        import("../src/api-prefix"),
-        import("../src/api-router"),
-        import("../src/services/workflow.service"),
-        import("../src/models/Workflow"),
-        import("../src/models/NodeDefinition"),
-      ]);
+    const [
+      prefix,
+      router,
+      workflowServiceModule,
+      workflowModel,
+      nodeDefinitionModel,
+      chatbotModel,
+    ] = await Promise.all([
+      import("../src/api-prefix"),
+      import("../src/api-router"),
+      import("../src/services/workflow.service"),
+      import("../src/models/Workflow"),
+      import("../src/models/NodeDefinition"),
+      import("../src/models/Chatbot"),
+    ]);
     cachedModules = {
       prefix,
       router,
       workflowService: workflowServiceModule.workflowService,
       Workflow: workflowModel.Workflow,
       NodeDefinition: nodeDefinitionModel.NodeDefinition,
+      Chatbot: chatbotModel.Chatbot,
     };
   }
   return cachedModules;
@@ -172,7 +206,26 @@ function createConfiguredApp(prefix: string, createRouter: () => Router): Expres
   app.use(express.json());
   app.use(cookieParser());
   app.use(prefix, createRouter());
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
   return app;
+}
+
+function withEnv(name: string, value: string | undefined, run: () => Promise<void>): Promise<void> {
+  const original = process.env[name];
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
+  return run().finally(() => {
+    if (original === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = original;
+    }
+  });
 }
 
 async function withServer(app: Express, run: (baseUrl: string) => Promise<void>): Promise<void> {
@@ -206,33 +259,51 @@ function prefixInFreshProcess(nodeEnv: string | undefined): string {
   }).trim();
 }
 
+function embedScriptInFreshProductionProcess(apiBaseUrl: string): string {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    NODE_ENV: "production",
+    API_BASE_URL: apiBaseUrl,
+  };
+  return execFileSync(process.execPath, ["--import", "tsx", "-e", FRESH_EMBED_SCRIPT], {
+    cwd: process.cwd(),
+    env,
+    encoding: "utf8",
+  });
+}
+
 function whatsAppRawParserLine(source: string): string {
   const rawIndex = source.indexOf("express.raw(");
   assert.ok(rawIndex >= 0);
   return source.slice(source.lastIndexOf("\n", rawIndex) + 1, source.indexOf("\n", rawIndex));
 }
 
-test("the api prefix is /api for development, production and unset NODE_ENV", async () => {
+test("the api prefix is empty in production and /api for development, test and unset NODE_ENV", async () => {
   const { prefix } = await load();
+  const expectedCurrent = process.env.NODE_ENV === "production" ? "" : "/api";
+  assert.equal(prefix.API_PREFIX, expectedCurrent, String(process.env.NODE_ENV));
 
-  for (const nodeEnv of ["development", "production", undefined]) {
-    const label = String(nodeEnv);
-    assert.equal(prefix.API_PREFIX, "/api", label);
-    assert.equal(prefixInFreshProcess(nodeEnv), "/api", label);
+  const expectedByEnv: Array<[string | undefined, string]> = [
+    ["production", ""],
+    ["development", "/api"],
+    ["test", "/api"],
+    [undefined, "/api"],
+  ];
+  for (const [nodeEnv, expected] of expectedByEnv) {
+    assert.equal(prefixInFreshProcess(nodeEnv), expected, String(nodeEnv));
   }
 });
 
-test("the prefix is a literal and index.ts no longer derives it from NODE_ENV", () => {
+test("src/api-prefix derives the prefix from NODE_ENV and index.ts mounts through API_PREFIX", () => {
   const indexSource = readSource("src/index.ts");
   const prefixSource = readSource("src/api-prefix.ts");
 
-  assert.equal(prefixSource.trim(), 'export const API_PREFIX = "/api";');
-  assert.doesNotMatch(prefixSource, /NODE_ENV/);
-  assert.doesNotMatch(prefixSource, /process\.env/);
-
-  assert.doesNotMatch(indexSource, /NODE_ENV/);
-  assert.doesNotMatch(indexSource, /API_PREFIX\s*=\s*process\.env/);
+  assert.match(prefixSource, /process\.env\.NODE_ENV/);
+  assert.match(prefixSource, /production/);
+  assert.match(prefixSource, /"\/api"/);
+  assert.match(prefixSource, /""/);
   assert.match(indexSource, /app\.use\(API_PREFIX, createApiRouter\(\)\);/);
+  assert.match(indexSource, /app\.get\("\/health"/);
 
   const rawLine = whatsAppRawParserLine(indexSource);
   assert.match(rawLine, /webhooks\/whatsapp/);
@@ -261,7 +332,7 @@ test("the extracted router keeps the thirteen mounts in order", async () => {
   assert.equal(typeof router.createApiRouter, "function");
 });
 
-test("every protected route answers under /api and 404s without the prefix", async () => {
+test("every protected route answers under the active prefix and 404s without it", async () => {
   const { prefix, router } = await load();
   const app = createConfiguredApp(prefix.API_PREFIX, router.createApiRouter);
 
@@ -273,6 +344,43 @@ test("every protected route answers under /api and 404s without the prefix", asy
       const unprefixed = await fetch(`${baseUrl}${path}`);
       assert.equal(unprefixed.status, 404, path);
     }
+
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200);
+    const prefixedHealth = await fetch(`${baseUrl}${prefix.API_PREFIX}/health`);
+    assert.equal(prefixedHealth.status, 404);
+  });
+});
+
+test("the production root mount serves protected routes, oauth callback and health without /api", async () => {
+  const { router } = await load();
+  const app = createConfiguredApp("", router.createApiRouter);
+
+  await withServer(app, async (baseUrl) => {
+    for (const path of PROTECTED_PATHS) {
+      const root = await fetch(`${baseUrl}${path}`);
+      assert.equal(root.status, 401, path);
+
+      const prefixed = await fetch(`${baseUrl}/api${path}`);
+      assert.equal(prefixed.status, 404, path);
+    }
+
+    const callback = await fetch(`${baseUrl}/credentials/gmail/callback`);
+    assert.equal(callback.status, 400);
+    assert.match(await callback.text(), /Missing provider or code/);
+    const prefixedCallback = await fetch(`${baseUrl}/api/credentials/gmail/callback`);
+    assert.equal(prefixedCallback.status, 404);
+
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200);
+    const prefixedHealth = await fetch(`${baseUrl}/api/health`);
+    assert.equal(prefixedHealth.status, 404);
+
+    const chatbotId = "64c000000000000000000301";
+    const widgetConfig = await fetch(`${baseUrl}/chatbots/${chatbotId}/config`);
+    assert.equal(widgetConfig.status, 401);
+    const prefixedWidgetConfig = await fetch(`${baseUrl}/api/chatbots/${chatbotId}/config`);
+    assert.equal(prefixedWidgetConfig.status, 404);
   });
 });
 
@@ -334,13 +442,83 @@ test("the whatsapp webhook keeps the raw parser aligned with the api prefix", as
   }
 });
 
-test("the embed widget and the oauth redirects agree with the api prefix", async () => {
+test("the production root mount parses the signed whatsapp webhook and 404s the /api twin", async () => {
+  const { router } = await load();
+  await withEnv("WHATSAPP_APP_SECRET", APP_SECRET, async () => {
+    await stubQueries();
+    const app = createConfiguredApp("", router.createApiRouter);
+
+    await withServer(app, async (baseUrl) => {
+      const raw = Buffer.from(RAW_PAYLOAD, "utf8");
+
+      const signed = await fetch(`${baseUrl}/webhooks/whatsapp`, {
+        method: "POST",
+        headers: whatsAppHeaders(raw),
+        body: raw,
+      });
+      assert.equal(signed.status, 200);
+      assert.equal(runCalls.length, 1);
+      assert.equal(runCalls[0].workflowId, WORKFLOW_ID);
+      assert.deepEqual(runCalls[0].triggerData, JSON.parse(RAW_PAYLOAD));
+
+      const prefixed = await fetch(`${baseUrl}/api/webhooks/whatsapp`, {
+        method: "POST",
+        headers: whatsAppHeaders(raw),
+        body: raw,
+      });
+      assert.equal(prefixed.status, 404);
+      assert.equal(runCalls.length, 1);
+    });
+  });
+});
+
+test("the served embed script uses the api base url plus the active prefix", async () => {
+  const { prefix, router, Chatbot } = await load();
+  const chatbotId = "64c000000000000000000301";
+  const originalFindById = Chatbot.findById;
+  Chatbot.findById = (() => ({
+    select: () => ({
+      lean: async () => ({ _id: new Types.ObjectId(chatbotId) }),
+    }),
+  })) as unknown as typeof Chatbot.findById;
+
+  try {
+    await withEnv("API_BASE_URL", undefined, async () => {
+      const app = createConfiguredApp(prefix.API_PREFIX, router.createApiRouter);
+      await withServer(app, async (baseUrl) => {
+        const response = await fetch(
+          `${baseUrl}${prefix.API_PREFIX}/chatbots/${chatbotId}/embed.js`
+        );
+        assert.equal(response.status, 200);
+        const script = await response.text();
+        assert.ok(script.includes(`apiUrl: "http://localhost:8000${prefix.API_PREFIX}"`));
+        assert.ok(script.includes("/chatbots/"));
+        assert.equal(script.includes("localhost:3000"), false);
+
+        const widgetRoute = await fetch(
+          `${baseUrl}${prefix.API_PREFIX}/chatbots/${chatbotId}/config`
+        );
+        assert.equal(widgetRoute.status, 401);
+      });
+    });
+
+    const productionScript = embedScriptInFreshProductionProcess("https://api.flowix.lat");
+    assert.ok(productionScript.includes('apiUrl: "https://api.flowix.lat"'));
+    assert.ok(productionScript.includes("/chatbots/"));
+    assert.equal(productionScript.includes("localhost:3000"), false);
+  } finally {
+    Chatbot.findById = originalFindById;
+  }
+});
+
+test("the embed widget source and the oauth redirects agree with the api prefix", async () => {
   const { prefix } = await load();
   const embedSource = readSource("src/routes/public-chatbot.routes.ts");
   const apiUrlLine = embedSource.split("\n").find((line) => line.includes("apiUrl:"));
 
   assert.ok(apiUrlLine);
-  assert.match(apiUrlLine, /API_PREFIX/);
+  assert.match(apiUrlLine, /getApiBaseUrl\(\)\s*\+\s*API_PREFIX/);
+  assert.doesNotMatch(apiUrlLine, /FRONTEND_URL/);
   assert.doesNotMatch(apiUrlLine, /["'`]\/api["'`]/);
 
   const envLines = readSource(".env.example").split(/\r?\n/);
